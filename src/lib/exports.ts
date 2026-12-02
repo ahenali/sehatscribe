@@ -49,7 +49,8 @@ export function formatMealRelation(relation: DecodedMedication["mealRelation"]):
 export function buildWhatsAppShareUrl(
   patientName: string,
   meds: DecodedMedication[],
-  followUpDate?: string
+  followUpDate?: string,
+  slotTimes?: Record<TimeAnchor, string>
 ): string {
   const safeName = (patientName || "Patient").trim().slice(0, 80);
   const lines: string[] = [
@@ -69,7 +70,15 @@ export function buildWhatsAppShareUrl(
     const slotMeds = meds.filter((m) => m.slots.includes(anchor));
     if (slotMeds.length === 0) continue;
     const meta = TIME_ANCHOR_META[anchor];
-    lines.push(`*${meta.urduLabel} (${meta.timeRange}):*`);
+    const custom = slotTimes?.[anchor];
+    let displayTime = meta.timeRange;
+    if (custom && /^\d{2}:\d{2}$/.test(custom)) {
+      const [h, m] = custom.split(":").map(Number);
+      const p = h >= 12 ? "PM" : "AM";
+      const h12 = h % 12 === 0 ? 12 : h % 12;
+      displayTime = `${h12}:${String(m).padStart(2, "0")} ${p}`;
+    }
+    lines.push(`*${meta.urduLabel} (${displayTime}):*`);
     for (const m of slotMeds) {
       const rel = formatMealRelation(m.mealRelation).ur;
       lines.push(`- ${m.brandName} ${m.strength} (${m.dosageText}) — ${rel}`);
@@ -105,7 +114,8 @@ function normalizeIcsDate(rawDate?: string): string | null {
 export function downloadScheduleIcs(
   patientName: string,
   meds: DecodedMedication[],
-  followUpDate?: string
+  followUpDate?: string,
+  slotTimes?: Record<TimeAnchor, string>
 ): void {
   const now = new Date();
   const y = now.getFullYear();
@@ -125,7 +135,14 @@ export function downloadScheduleIcs(
     const slotMeds = meds.filter((med) => med.slots.includes(anchor));
     if (slotMeds.length === 0) continue;
     const meta = TIME_ANCHOR_META[anchor];
-    const hh = String(meta.hour).padStart(2, "0");
+    const customTime = slotTimes?.[anchor];
+    const [hhRaw, mmRaw] = customTime ? customTime.split(":") : [String(meta.hour), "30"];
+    const hh = String(Number(hhRaw) || meta.hour).padStart(2, "0");
+    const mm = String(Number.isNaN(Number(mmRaw)) ? 30 : Number(mmRaw)).padStart(2, "0");
+    const endMinutes = (Number(hh) * 60 + Number(mm) + 15) % (24 * 60);
+    const endHh = String(Math.floor(endMinutes / 60)).padStart(2, "0");
+    const endMm = String(endMinutes % 60).padStart(2, "0");
+
     const summary = escapeIcsText(
       `Medicines: ${slotMeds.map((x) => `${x.brandName} ${x.strength}`).join(", ")}`
     );
@@ -139,8 +156,8 @@ export function downloadScheduleIcs(
       [
         "BEGIN:VEVENT",
         `UID:sehatscribe-${anchor}-${dateStr}@sehatscribe.pk`,
-        `DTSTART:${dateStr}T${hh}3000`,
-        `DTEND:${dateStr}T${hh}4500`,
+        `DTSTART:${dateStr}T${hh}${mm}00`,
+        `DTEND:${dateStr}T${endHh}${endMm}00`,
         `RRULE:FREQ=DAILY;COUNT=7`,
         `SUMMARY:${summary}`,
         `DESCRIPTION:${desc}`,

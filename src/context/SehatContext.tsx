@@ -9,6 +9,12 @@ import {
   TimeAnchor,
 } from "@/types/sehat";
 import { detectMedicationConflicts } from "@/lib/conflict-engine";
+import {
+  DEFAULT_SLOT_TIMES,
+  buildDoseNotificationPayload,
+  registerServiceWorker,
+  showDoseNotification,
+} from "@/lib/notifications";
 
 export function slotsToFrequencyCode(slots: TimeAnchor[]): string {
   const m = slots.includes("fajr_breakfast") ? "1" : "0";
@@ -32,6 +38,10 @@ interface SehatState {
   latestBrief: DoctorBrief | null;
   followUpDate: string;
   lastAudioSummary: string;
+  notificationsEnabled: boolean;
+  slotTimes: Record<TimeAnchor, string>;
+  setNotificationsEnabled: (enabled: boolean) => void;
+  setSlotTime: (anchor: TimeAnchor, hhmm: string) => void;
   setPatientInfo: (name: string, ageGender: string) => void;
   toggleDoseTaken: (medId: string, slot: string) => void;
   addScannedPrescription: (params: {
@@ -109,9 +119,12 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
   const [lastAudioSummary, setLastAudioSummary] = useState(
     "Subah nashtay ke baad Covam aur Glucophage ki ek ek goli lein. Raat khane ke saath Glucophage ki ek goli lein."
   );
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [slotTimes, setSlotTimes] = useState<Record<TimeAnchor, string>>(DEFAULT_SLOT_TIMES);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
+    void registerServiceWorker();
     const timer = window.setTimeout(() => {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -142,6 +155,12 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
           if (typeof parsed.lastAudioSummary === "string") {
             setLastAudioSummary(parsed.lastAudioSummary);
           }
+          if (typeof parsed.notificationsEnabled === "boolean") {
+            setNotificationsEnabled(parsed.notificationsEnabled);
+          }
+          if (parsed.slotTimes && typeof parsed.slotTimes === "object") {
+            setSlotTimes({ ...DEFAULT_SLOT_TIMES, ...parsed.slotTimes });
+          }
         }
       } catch {
         // Ignore corrupt storage
@@ -166,6 +185,8 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
           latestBrief,
           followUpDate,
           lastAudioSummary,
+          notificationsEnabled,
+          slotTimes,
         })
       );
     } catch {
@@ -181,7 +202,83 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
     latestBrief,
     followUpDate,
     lastAudioSummary,
+    notificationsEnabled,
+    slotTimes,
   ]);
+
+  // Background in-app / PWA dose reminder scheduler
+  useEffect(() => {
+    if (!hydrated || !notificationsEnabled) return;
+
+    const checkDueSlots = () => {
+      if (typeof Notification === "undefined" || Notification.permission !== "granted") {
+        return;
+      }
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+        now.getDate()
+      ).padStart(2, "0")}`;
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+      let notifiedMap: Record<string, boolean> = {};
+      try {
+        notifiedMap = JSON.parse(localStorage.getItem("sehatscribe_notified_v1") || "{}");
+      } catch {
+        notifiedMap = {};
+      }
+
+      const anchors: TimeAnchor[] = [
+        "fajr_breakfast",
+        "zuhr_lunch",
+        "maghrib_dinner",
+        "isha_bedtime",
+      ];
+
+      for (const anchor of anchors) {
+        const key = `${todayStr}-${anchor}`;
+        if (notifiedMap[key]) continue;
+
+        const timeStr = slotTimes[anchor] || DEFAULT_SLOT_TIMES[anchor];
+        const [hh, mm] = timeStr.split(":").map(Number);
+        if (Number.isNaN(hh) || Number.isNaN(mm)) continue;
+
+        const targetMinutes = hh * 60 + mm;
+        // Fire if current time is within [target, target + 15min]
+        if (nowMinutes < targetMinutes || nowMinutes > targetMinutes + 15) continue;
+
+        const pendingMeds = activeMeds.filter(
+          (m) => m.slots.includes(anchor) && !takenToday[`${m.id}-${anchor}`]
+        );
+        if (pendingMeds.length === 0) continue;
+
+        const { title, body } = buildDoseNotificationPayload(anchor, pendingMeds, timeStr);
+        notifiedMap[key] = true;
+        try {
+          localStorage.setItem("sehatscribe_notified_v1", JSON.stringify(notifiedMap));
+        } catch {
+          // ignore
+        }
+        void showDoseNotification({ title, body, tag: key });
+      }
+    };
+
+    checkDueSlots();
+    const interval = window.setInterval(checkDueSlots, 20000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") checkDueSlots();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [hydrated, notificationsEnabled, slotTimes, activeMeds, takenToday]);
+
+  const setSlotTime = (anchor: TimeAnchor, hhmm: string) => {
+    if (!/^\d{2}:\d{2}$/.test(hhmm)) return;
+    setSlotTimes((prev) => ({ ...prev, [anchor]: hhmm }));
+  };
 
   const setPatientInfo = (name: string, ag: string) => {
     setPatientName(name);
@@ -292,6 +389,10 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
         latestBrief,
         followUpDate,
         lastAudioSummary,
+        notificationsEnabled,
+        slotTimes,
+        setNotificationsEnabled,
+        setSlotTime,
         setPatientInfo,
         toggleDoseTaken,
         addScannedPrescription,

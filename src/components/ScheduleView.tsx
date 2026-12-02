@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Bell,
+  BellRing,
   CalendarPlus,
   Check,
   ChevronRight,
@@ -23,6 +25,13 @@ import {
   speakUrduOrEnglish,
   stopSpeech,
 } from "@/lib/exports";
+import {
+  buildDoseNotificationPayload,
+  ensureNotificationPermission,
+  formatTime24To12,
+  isNotificationSupported,
+  showDoseNotification,
+} from "@/lib/notifications";
 import { DecodedMedication, TimeAnchor } from "@/types/sehat";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 
@@ -64,11 +73,70 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
     toggleDoseTaken,
     followUpDate,
     lastAudioSummary,
+    notificationsEnabled,
+    slotTimes,
+    setNotificationsEnabled,
+    setSlotTime,
   } = useSehat();
 
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [filter, setFilter] = useState<"all" | TimeAnchor>("all");
   const [selectedMed, setSelectedMed] = useState<DecodedMedication | null>(null);
+  const [remindersOpen, setRemindersOpen] = useState(false);
+  const [permissionState, setPermissionState] = useState<NotificationPermission>(() =>
+    typeof window !== "undefined" && "Notification" in window
+      ? Notification.permission
+      : "default"
+  );
+
+  const handleToggleReminders = async () => {
+    if (notificationsEnabled) {
+      setNotificationsEnabled(false);
+      onToast("Dose notifications paused");
+      return;
+    }
+    if (!isNotificationSupported()) {
+      onToast("Browser notifications not supported on this device — use Calendar (.ics)");
+      return;
+    }
+    const perm = await ensureNotificationPermission();
+    setPermissionState(perm);
+    if (perm === "granted") {
+      setNotificationsEnabled(true);
+      onToast("Mobile dose reminders enabled");
+    } else {
+      onToast("Notification permission blocked — enable in browser settings");
+    }
+  };
+
+  const handleSendTestNotification = async () => {
+    const perm = await ensureNotificationPermission();
+    setPermissionState(perm);
+    if (perm !== "granted") {
+      onToast("Allow notifications in browser settings to test");
+      return;
+    }
+    if (!notificationsEnabled) setNotificationsEnabled(true);
+
+    const anchor =
+      ANCHOR_ORDER.find((a) => activeMeds.some((m) => m.slots.includes(a))) ||
+      "fajr_breakfast";
+    const medsForSlot = activeMeds.filter((m) => m.slots.includes(anchor));
+    const payload =
+      medsForSlot.length > 0
+        ? buildDoseNotificationPayload(anchor, medsForSlot, slotTimes[anchor])
+        : {
+            title: "Subah · Nashta (7:30 AM)",
+            body: "Covam 5mg/80mg — 1 tablet (After meal / Khane ke baad)",
+          };
+
+    const ok = await showDoseNotification({
+      title: payload.title,
+      body: payload.body,
+      tag: `sehatscribe-test-${Date.now()}`,
+    });
+    onToast(ok ? "Test notification sent" : "Could not display notification");
+  };
 
   useEffect(() => {
     return () => stopSpeech();
@@ -112,7 +180,7 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
     <div className="space-y-5 pb-4 animate-fade-in">
       {/* Hero Progress Card */}
       <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(18,49,43,0.05)] border border-black/[0.05] dark:border-white/[0.11] space-y-4 transition-colors duration-300">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
               <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
@@ -149,11 +217,29 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
                 {completedDoses === totalDoses && totalDoses > 0
                   ? "All doses completed for today"
                   : followUpDate
-                  ? `Next clinic visit: ${followUpDate}`
+                  ? `Visit: ${followUpDate}`
                   : "Tap a dose to mark it taken"}
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setRemindersOpen(true)}
+            aria-label="Configure medicine reminders"
+            className={`h-10 px-2.5 rounded-xl flex items-center gap-1.5 text-[11.5px] font-semibold transition-all active:scale-95 cursor-pointer shrink-0 ${
+              notificationsEnabled
+                ? "bg-[#E6F6F3] dark:bg-[#0B7F73]/30 text-[#0B7A6F] dark:text-[#8DE0CF]"
+                : "bg-[#F0F5F3] dark:bg-[#263832] text-[#52736D] dark:text-[#B6C7C1]"
+            }`}
+          >
+            {notificationsEnabled ? (
+              <BellRing className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Bell className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{notificationsEnabled ? "Alerts On" : "Alerts"}</span>
+          </button>
         </div>
 
         {/* Action Pills */}
@@ -181,7 +267,7 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
           </button>
 
           <a
-            href={buildWhatsAppShareUrl(patientName, activeMeds, followUpDate)}
+            href={buildWhatsAppShareUrl(patientName, activeMeds, followUpDate, slotTimes)}
             target="_blank"
             rel="noopener noreferrer"
             className="h-11 px-3.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] text-[12.5px] font-semibold flex items-center gap-1.5 transition-all active:scale-[0.98]"
@@ -193,7 +279,7 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
           <button
             type="button"
             onClick={() => {
-              downloadScheduleIcs(patientName, activeMeds, followUpDate);
+              downloadScheduleIcs(patientName, activeMeds, followUpDate, slotTimes);
               onToast("Calendar reminders (.ics) downloaded");
             }}
             aria-label="Export to Calendar"
@@ -294,7 +380,7 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
                     </span>
                   </div>
                   <span className="font-mono text-[11px] font-medium text-[#52736D] dark:text-[#B6C7C1]">
-                    {meta.timeRange}
+                    {formatTime24To12(slotTimes[anchor] || "07:30")}
                   </span>
                 </div>
 
@@ -451,6 +537,108 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
             </button>
           </div>
         )}
+      </BottomSheet>
+
+      {/* Medicine Reminders & Notification Settings Sheet */}
+      <BottomSheet
+        open={remindersOpen}
+        onClose={() => setRemindersOpen(false)}
+        title="Medicine Reminders"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 bg-[#F5F8F7] dark:bg-[#263832] rounded-2xl p-3.5">
+            <div className="min-w-0">
+              <p className="text-[13.5px] font-bold text-[#12312B] dark:text-[#F3F8F5]">
+                Mobile Push Alerts
+              </p>
+              <p className="text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
+                Includes medicine name, time &amp; meal timing
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notificationsEnabled}
+              onClick={() => void handleToggleReminders()}
+              className={`relative w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
+                notificationsEnabled
+                  ? "bg-[#0B7A6F]"
+                  : "bg-[#CBD5D1] dark:bg-[#3B574F]"
+              }`}
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                  notificationsEnabled ? "translate-x-5" : "translate-x-0"
+                }`}
+              />
+            </button>
+          </div>
+
+          {permissionState === "denied" && (
+            <p className="text-[12px] text-[#B91C1C] dark:text-[#FFB6B6] bg-[#FEF2F2] dark:bg-[#3A1D20] px-3 py-2 rounded-xl">
+              Notifications are blocked in your browser. Open site settings to allow notifications, or export Calendar (.ics) for phone alarms.
+            </p>
+          )}
+
+          {/* Custom Reminder Times per Slot */}
+          <div className="space-y-2">
+            <p className="text-[12px] font-semibold text-[#52736D] dark:text-[#B6C7C1]">
+              Daily Alert Times
+            </p>
+            <div className="space-y-2">
+              {ANCHOR_ORDER.map((anchor) => {
+                const meta = TIME_ANCHOR_META[anchor];
+                return (
+                  <div
+                    key={anchor}
+                    className="flex items-center justify-between gap-3 bg-[#F5F8F7] dark:bg-[#263832] rounded-xl px-3.5 py-2.5"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AnchorIcon anchor={anchor} />
+                      <span className="text-[13px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
+                        {meta.urduLabel}
+                      </span>
+                    </div>
+                    <input
+                      type="time"
+                      value={slotTimes[anchor]}
+                      onChange={(e) => setSlotTime(anchor, e.target.value)}
+                      aria-label={`${meta.urduLabel} reminder time`}
+                      className="h-9 px-2.5 rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1B2A25] font-mono text-[12.5px] text-[#12312B] dark:text-[#F3F8F5]"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => void handleSendTestNotification()}
+              className="h-11 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] text-white text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <BellRing className="w-4 h-4 shrink-0" />
+              <span>Test Alert Now</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                downloadScheduleIcs(patientName, activeMeds, followUpDate, slotTimes);
+                onToast("Calendar reminders (.ics) downloaded");
+              }}
+              className="h-11 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <CalendarPlus className="w-4 h-4 text-[#0B7A6F] dark:text-[#8DE0CF] shrink-0" />
+              <span>Export (.ics)</span>
+            </button>
+          </div>
+
+          <p className="text-[11px] text-[#52736D] dark:text-[#B6C7C1] leading-relaxed">
+            Tip: Install SehatScribe to your Home Screen for PWA notifications, or tap Export (.ics) for native lock-screen alarms even when the browser is closed.
+          </p>
+        </div>
       </BottomSheet>
     </div>
   );
