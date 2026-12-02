@@ -12,6 +12,52 @@ import {
 import { useSehat } from "@/context/SehatContext";
 import { PrescriptionScanResult } from "@/types/sehat";
 
+const MAX_UPLOAD_BYTES = 3.5 * 1024 * 1024;
+
+async function compressImageIfNeeded(file: File): Promise<File> {
+  if (file.size <= 1.2 * 1024 * 1024) return file;
+
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const maxDim = 1600;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          resolve(new File([blob], "prescription.jpg", { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        0.82
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
+  });
+}
+
 export function ScanRxView({
   onSaved,
   onToast,
@@ -27,17 +73,22 @@ export function ScanRxView({
   const [error, setError] = useState("");
   const [result, setResult] = useState<PrescriptionScanResult | null>(null);
 
-  const analyzeImage = async (
-    image?: File,
-    sampleScenario?: string
-  ) => {
+  const analyzeImage = async (image?: File, sampleScenario?: string) => {
     setLoading(true);
     setError("");
     setResult(null);
 
     try {
+      let uploadFile = image;
+      if (uploadFile) {
+        uploadFile = await compressImageIfNeeded(uploadFile);
+        if (uploadFile.size > MAX_UPLOAD_BYTES) {
+          throw new Error("Photo is too large (max 3.5 MB). Please crop closer to the prescription.");
+        }
+      }
+
       const body = new FormData();
-      if (image) body.append("image", image, image.name);
+      if (uploadFile) body.append("image", uploadFile, uploadFile.name);
       if (sampleScenario) body.append("sampleScenario", sampleScenario);
       body.append("activeMeds", JSON.stringify(activeMeds));
 
@@ -45,7 +96,13 @@ export function ScanRxView({
         method: "POST",
         body,
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data: PrescriptionScanResult & { error?: string };
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error("Unable to read server response. Please try a clearer or smaller photo.");
+      }
       if (!res.ok) throw new Error(data.error || "Failed to decode prescription");
       setResult(data);
     } catch (err) {
@@ -64,6 +121,11 @@ export function ScanRxView({
     const file = e.target.files?.[0];
     e.currentTarget.value = "";
     if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setError("Please select an image file (JPG, PNG, or WebP).");
+      return;
+    }
 
     setPreviewUrl(URL.createObjectURL(file));
     void analyzeImage(file);
@@ -125,7 +187,6 @@ export function ScanRxView({
           ref={fileInputRef}
           type="file"
           accept="image/*"
-          capture="environment"
           onChange={handleFileChange}
           className="hidden"
         />
@@ -160,32 +221,32 @@ export function ScanRxView({
           )}
         </button>
 
-        {/* Quick-test samples */}
-        <div className="flex items-center gap-2">
+        {/* Quick-test samples: 2-column grid with min-w-0 so it never overflows 360px cards */}
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             disabled={loading}
             onClick={() => void analyzeImage(undefined, "flu_conflict")}
-            className="flex-1 text-left px-3 py-2.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] transition-colors cursor-pointer"
+            className="min-w-0 w-full text-left px-3 py-2.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] transition-colors cursor-pointer"
           >
-            <p className="text-[12px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-              Sample: Flu + Conflict
+            <p className="text-[12px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
+              Flu + Conflict Rx
             </p>
             <p className="text-[11px] text-[#52736D] dark:text-[#B6C7C1] truncate">
-              Augmentin, Brufen, Panadol CF
+              Augmentin, Brufen
             </p>
           </button>
           <button
             type="button"
             disabled={loading}
             onClick={() => void analyzeImage(undefined, "gastric_low_conf")}
-            className="flex-1 text-left px-3 py-2.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] transition-colors cursor-pointer"
+            className="min-w-0 w-full text-left px-3 py-2.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] transition-colors cursor-pointer"
           >
-            <p className="text-[12px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-              Sample: Unclear Rx
+            <p className="text-[12px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
+              Unclear Rx Sample
             </p>
             <p className="text-[11px] text-[#52736D] dark:text-[#B6C7C1] truncate">
-              Risek, Azomax (Verify)
+              Risek, Azomax
             </p>
           </button>
         </div>
@@ -207,16 +268,16 @@ export function ScanRxView({
       {/* Interactive Review Card */}
       {result && (
         <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_3px_rgba(18,49,43,0.05)] p-4 space-y-3.5 animate-slide-up transition-colors duration-300">
-          <div className="flex items-center justify-between pb-2.5 border-b border-[#EFF4F2] dark:border-white/[0.10]">
-            <div>
-              <h2 className="text-[14.5px] font-bold text-[#12312B] dark:text-[#F3F8F5]">
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#EFF4F2] dark:border-white/[0.10]">
+            <div className="min-w-0">
+              <h2 className="text-[14.5px] font-bold text-[#12312B] dark:text-[#F3F8F5] truncate">
                 Review Decoded Medicines
               </h2>
-              <p className="text-[11.5px] text-[#52736D] dark:text-[#B6C7C1]">
+              <p className="text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] truncate">
                 {result.doctorName} · {result.clinicName}
               </p>
             </div>
-            <span className="text-[10.5px] font-mono uppercase px-2 py-0.5 rounded-md bg-[#F0F5F3] dark:bg-[#263832] text-[#52736D] dark:text-[#8DE0CF]">
+            <span className="text-[10.5px] font-mono uppercase px-2 py-0.5 rounded-md bg-[#F0F5F3] dark:bg-[#263832] text-[#52736D] dark:text-[#8DE0CF] shrink-0">
               {result.mode}
             </span>
           </div>
@@ -246,24 +307,24 @@ export function ScanRxView({
                     <p className="text-[14px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
                       {med.brandName}
                     </p>
-                    <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1]">
+                    <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] shrink-0">
                       {med.strength}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     {med.confidence === "high" ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B7A6F] dark:text-[#8DE0CF]">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        {med.userConfirmed ? "Confirmed" : "High confidence"}
+                        {med.userConfirmed ? "Confirmed" : "Verified"}
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => confirmDecodedMed(med.id)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FEF3C7] dark:bg-[#55360E] text-[#B45309] dark:text-[#F6CE78] cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] dark:bg-[#55360E] text-[#B45309] dark:text-[#F6CE78] cursor-pointer"
                       >
-                        <AlertTriangle className="w-3 h-3" /> Tap to Confirm
+                        <AlertTriangle className="w-3 h-3 shrink-0" /> Tap to Confirm
                       </button>
                     )}
 
@@ -271,9 +332,9 @@ export function ScanRxView({
                       type="button"
                       onClick={() => removeDecodedMed(med.id)}
                       aria-label={`Remove ${med.brandName}`}
-                      className="p-1 text-[#8FA8A2] hover:text-[#B91C1C] cursor-pointer"
+                      className="w-10 h-10 -mr-1.5 rounded-lg flex items-center justify-center text-[#8FA8A2] hover:text-[#B91C1C] cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>

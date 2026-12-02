@@ -51,9 +51,10 @@ export function buildWhatsAppShareUrl(
   meds: DecodedMedication[],
   followUpDate?: string
 ): string {
+  const safeName = (patientName || "Patient").trim().slice(0, 80);
   const lines: string[] = [
     `*SehatScribe Medicine Schedule*`,
-    `Patient: ${patientName}`,
+    `Patient: ${safeName}`,
     ``,
   ];
 
@@ -84,6 +85,23 @@ export function buildWhatsAppShareUrl(
   return `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
 }
 
+function escapeIcsText(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .slice(0, 500);
+}
+
+function normalizeIcsDate(rawDate?: string): string | null {
+  if (!rawDate) return null;
+  const trimmed = rawDate.trim();
+  const match = /^(\d{4})[-/](\d{2})[-/](\d{2})$/.exec(trimmed);
+  if (!match) return null;
+  return `${match[1]}${match[2]}${match[3]}`;
+}
+
 export function downloadScheduleIcs(
   patientName: string,
   meds: DecodedMedication[],
@@ -108,10 +126,14 @@ export function downloadScheduleIcs(
     if (slotMeds.length === 0) continue;
     const meta = TIME_ANCHOR_META[anchor];
     const hh = String(meta.hour).padStart(2, "0");
-    const summary = `Medicines: ${slotMeds.map((x) => `${x.brandName} ${x.strength}`).join(", ")}`;
-    const desc = slotMeds
-      .map((x) => `${x.brandName} (${x.dosageText}) - ${formatMealRelation(x.mealRelation).en}`)
-      .join("\\n");
+    const summary = escapeIcsText(
+      `Medicines: ${slotMeds.map((x) => `${x.brandName} ${x.strength}`).join(", ")}`
+    );
+    const desc = escapeIcsText(
+      slotMeds
+        .map((x) => `${x.brandName} (${x.dosageText}) - ${formatMealRelation(x.mealRelation).en}`)
+        .join("\n")
+    );
 
     events.push(
       [
@@ -127,15 +149,15 @@ export function downloadScheduleIcs(
     );
   }
 
-  if (followUpDate) {
-    const clean = followUpDate.replace(/-/g, "");
+  const cleanFollowUp = normalizeIcsDate(followUpDate);
+  if (cleanFollowUp) {
     events.push(
       [
         "BEGIN:VEVENT",
-        `UID:sehatscribe-followup-${clean}@sehatscribe.pk`,
-        `DTSTART:${clean}T100000`,
-        `DTEND:${clean}T103000`,
-        `SUMMARY:Doctor Follow-up (${patientName})`,
+        `UID:sehatscribe-followup-${cleanFollowUp}@sehatscribe.pk`,
+        `DTSTART:${cleanFollowUp}T100000`,
+        `DTEND:${cleanFollowUp}T103000`,
+        `SUMMARY:${escapeIcsText(`Doctor Follow-up (${patientName || "Patient"})`)}`,
         `DESCRIPTION:SehatScribe follow-up reminder`,
         "END:VEVENT",
       ].join("\r\n")
@@ -161,7 +183,10 @@ export function downloadScheduleIcs(
   URL.revokeObjectURL(url);
 }
 
-export function speakUrduOrEnglish(text: string): { supported: boolean } {
+export function speakUrduOrEnglish(
+  text: string,
+  callbacks?: { onDone?: () => void }
+): { supported: boolean } {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     return { supported: false };
   }
@@ -179,6 +204,8 @@ export function speakUrduOrEnglish(text: string): { supported: boolean } {
   }
   utterance.rate = 0.92;
   utterance.pitch = 1.0;
+  utterance.onend = () => callbacks?.onDone?.();
+  utterance.onerror = () => callbacks?.onDone?.();
   window.speechSynthesis.speak(utterance);
   return { supported: true };
 }

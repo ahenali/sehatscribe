@@ -20,14 +20,14 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <div className="select-none">
+    <div className="select-none shrink-0">
       <Image
         src={`/brand/sehatscribe-logo-${theme}.svg`}
-        width={180}
-        height={36}
+        width={170}
+        height={34}
         alt="SehatScribe"
         loading="eager"
-        className="shrink-0"
+        className="w-[136px] min-[390px]:w-[154px] h-auto shrink-0"
       />
     </div>
   );

@@ -6,6 +6,16 @@ import { DecodedMedication, PrescriptionScanResult } from "@/types/sehat";
 
 export const maxDuration = 30;
 
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+]);
+
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
@@ -13,8 +23,26 @@ export async function POST(req: NextRequest) {
     if (image !== null && !(image instanceof File)) {
       return NextResponse.json({ error: "Invalid prescription image." }, { status: 400 });
     }
-    if (image instanceof File && image.size === 0) {
-      return NextResponse.json({ error: "The prescription image is empty." }, { status: 400 });
+    if (image instanceof File) {
+      if (image.size === 0) {
+        return NextResponse.json(
+          { error: "The prescription image is empty." },
+          { status: 400 }
+        );
+      }
+      if (image.size > MAX_IMAGE_BYTES) {
+        return NextResponse.json(
+          { error: "Image is too large (max 4 MB). Please upload a smaller photo." },
+          { status: 413 }
+        );
+      }
+      const mime = (image.type || "image/jpeg").toLowerCase();
+      if (!ALLOWED_IMAGE_TYPES.has(mime)) {
+        return NextResponse.json(
+          { error: "Unsupported file format. Please upload a JPG, PNG, or WebP photo." },
+          { status: 400 }
+        );
+      }
     }
 
     let activeMeds: DecodedMedication[] = [];
@@ -29,7 +57,15 @@ export async function POST(req: NextRequest) {
       if (!Array.isArray(parsed)) {
         return NextResponse.json({ error: "Invalid active medications." }, { status: 400 });
       }
-      activeMeds = parsed;
+      activeMeds = parsed
+        .filter(
+          (item): item is DecodedMedication =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            typeof (item as DecodedMedication).brandName === "string" &&
+            Array.isArray((item as DecodedMedication).ingredients)
+        )
+        .slice(0, 50);
     }
 
     const sampleScenarioValue = formData.get("sampleScenario");
@@ -60,7 +96,8 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("Prescription API error:", error);
     const upstreamStatus = error instanceof ApiError ? error.status : undefined;
-    const unavailable = upstreamStatus === 429 || (upstreamStatus !== undefined && upstreamStatus >= 500);
+    const unavailable =
+      upstreamStatus === 429 || (upstreamStatus !== undefined && upstreamStatus >= 500);
     return NextResponse.json(
       {
         error: unavailable

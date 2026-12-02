@@ -39,7 +39,7 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search brand or generic..."
-          className="w-full h-10 pl-10 pr-4 rounded-xl bg-white dark:bg-[#1B2A25] border border-black/[0.06] dark:border-white/[0.12] text-[13px] text-[#12312B] dark:text-[#F3F8F5] placeholder:text-[#7D9B95] dark:placeholder:text-[#95ABA3] focus:outline-none focus:border-[#0B7A6F] transition-colors"
+          className="w-full h-11 pl-10 pr-4 rounded-xl bg-white dark:bg-[#1B2A25] border border-black/[0.06] dark:border-white/[0.12] text-[13px] text-[#12312B] dark:text-[#F3F8F5] placeholder:text-[#7D9B95] dark:placeholder:text-[#95ABA3] focus:outline-none focus:border-[#0B7A6F] transition-colors"
         />
       </div>
 
@@ -53,11 +53,11 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
           filtered.map((med) => (
             <div key={med.id} className="p-4 space-y-2">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-[#E6F6F3] dark:bg-[#0B7F73]/30 flex items-center justify-center text-[#0B7A6F] dark:text-[#8DE0CF] shrink-0 mt-0.5">
                     <Pill className="w-4 h-4" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-baseline gap-1.5 flex-wrap">
                       <h3 className="text-[14px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
                         {med.brandName}
@@ -84,13 +84,13 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                     onToast(`Removed ${med.brandName}`);
                   }}
                   aria-label={`Remove ${med.brandName}`}
-                  className="p-1.5 rounded-lg text-[#8FA8A2] hover:text-[#B91C1C] hover:bg-[#FEF2F2] dark:hover:bg-[#492024] transition-colors cursor-pointer"
+                  className="w-11 h-11 -mr-2 -mt-1 rounded-xl flex items-center justify-center text-[#8FA8A2] hover:text-[#B91C1C] hover:bg-[#FEF2F2] dark:hover:bg-[#492024] transition-colors cursor-pointer shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="flex items-center justify-between text-[11.5px] pl-12">
+              <div className="flex items-center justify-between gap-2 text-[11.5px] pl-12">
                 <span className="font-mono text-[#52736D] dark:text-[#B6C7C1]">
                   {med.frequencyCode} ·{" "}
                   {med.isOngoing ? "Daily" : `${med.durationDays}d`}
@@ -98,7 +98,7 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                 {med.confidence === "high" ? (
                   <span className="inline-flex items-center gap-1 text-[#0B7A6F] dark:text-[#8DE0CF] font-semibold">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    {med.userConfirmed ? "Confirmed" : "High confidence"}
+                    {med.userConfirmed ? "Confirmed" : "Verified"}
                   </span>
                 ) : (
                   <button
@@ -107,9 +107,9 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                       confirmMedication(med.id);
                       onToast(`${med.brandName} confirmed`);
                     }}
-                    className="inline-flex items-center gap-1 text-[#B45309] dark:text-[#F6CE78] bg-[#FEF3C7] dark:bg-[#55360E] px-2 py-0.5 rounded-md font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[#B45309] dark:text-[#F6CE78] bg-[#FEF3C7] dark:bg-[#55360E] min-h-[36px] px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer"
                   >
-                    <AlertTriangle className="w-3 h-3" /> Tap to Confirm
+                    <AlertTriangle className="w-3 h-3 shrink-0" /> Tap to Confirm
                   </button>
                 )}
               </div>

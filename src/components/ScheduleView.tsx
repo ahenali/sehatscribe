@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CalendarPlus,
@@ -70,6 +70,10 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
   const [filter, setFilter] = useState<"all" | TimeAnchor>("all");
   const [selectedMed, setSelectedMed] = useState<DecodedMedication | null>(null);
 
+  useEffect(() => {
+    return () => stopSpeech();
+  }, []);
+
   const totalDoses = activeMeds.reduce((acc, m) => acc + m.slots.length, 0);
   const completedDoses = activeMeds.reduce(
     (acc, m) =>
@@ -87,10 +91,11 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
       setIsSpeaking(false);
       return;
     }
-    const { supported } = speakUrduOrEnglish(text);
+    const { supported } = speakUrduOrEnglish(text, {
+      onDone: () => setIsSpeaking(false),
+    });
     if (supported) {
       setIsSpeaking(true);
-      setTimeout(() => setIsSpeaking(false), 9000);
     } else {
       onToast("Voice playback is not supported in this browser");
     }
@@ -99,12 +104,16 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
   const visibleAnchors =
     filter === "all" ? ANCHOR_ORDER : ANCHOR_ORDER.filter((a) => a === filter);
 
+  const hasVisibleDoses = visibleAnchors.some((anchor) =>
+    activeMeds.some((m) => m.slots.includes(anchor))
+  );
+
   return (
     <div className="space-y-5 pb-4 animate-fade-in">
       {/* Hero Progress Card */}
       <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(18,49,43,0.05)] border border-black/[0.05] dark:border-white/[0.11] space-y-4 transition-colors duration-300">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-center gap-3.5 min-w-0">
             <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
               <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
                 <circle
@@ -132,11 +141,11 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
               </span>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <h1 className="text-[17px] font-bold tracking-[-0.02em] text-[#12312B] dark:text-[#F3F8F5]">
                 Today&apos;s Doses
               </h1>
-              <p className="text-[12.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
+              <p className="text-[12.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5 truncate">
                 {completedDoses === totalDoses && totalDoses > 0
                   ? "All doses completed for today"
                   : followUpDate
@@ -152,7 +161,7 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
           <button
             type="button"
             onClick={() => handleSpeak(lastAudioSummary)}
-            className={`flex-1 h-10 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer ${
+            className={`flex-1 h-11 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer ${
               isSpeaking
                 ? "bg-[#12312B] dark:bg-[#8DE0CF] text-white dark:text-[#0B1513]"
                 : "bg-[#0B7A6F] text-white hover:bg-[#09655C]"
@@ -175,7 +184,7 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
             href={buildWhatsAppShareUrl(patientName, activeMeds, followUpDate)}
             target="_blank"
             rel="noopener noreferrer"
-            className="h-10 px-3.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] text-[12.5px] font-semibold flex items-center gap-1.5 transition-all active:scale-[0.98]"
+            className="h-11 px-3.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] text-[12.5px] font-semibold flex items-center gap-1.5 transition-all active:scale-[0.98]"
           >
             <Share2 className="w-3.5 h-3.5 text-[#0B7A6F] dark:text-[#8DE0CF]" />
             <span>WhatsApp</span>
@@ -188,7 +197,7 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
               onToast("Calendar reminders (.ics) downloaded");
             }}
             aria-label="Export to Calendar"
-            className="h-10 w-10 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] flex items-center justify-center transition-all active:scale-[0.98] cursor-pointer shrink-0"
+            className="h-11 w-11 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] flex items-center justify-center transition-all active:scale-[0.98] cursor-pointer shrink-0"
           >
             <CalendarPlus className="w-4 h-4 text-[#0B7A6F] dark:text-[#8DE0CF]" />
           </button>
@@ -224,8 +233,8 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
         </div>
       )}
 
-      {/* Time-of-Day Filter Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+      {/* Time-of-Day Filter Bar (fits cleanly at 360px+) */}
+      <div className="grid grid-cols-5 gap-1.5">
         {FILTER_TABS.map((t) => {
           const active = filter === t.key;
           return (
@@ -233,7 +242,7 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
               key={t.key}
               type="button"
               onClick={() => setFilter(t.key)}
-              className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+              className={`h-8 px-1 rounded-full text-[11.5px] font-semibold whitespace-nowrap flex items-center justify-center transition-all cursor-pointer ${
                 active
                   ? "bg-[#12312B] dark:bg-[#8DE0CF] text-white dark:text-[#0B1513]"
                   : "bg-white dark:bg-[#1B2A25] text-[#52736D] dark:text-[#B6C7C1] border border-black/[0.06] dark:border-white/[0.11] hover:text-[#12312B] dark:hover:text-[#F3F8F5]"
@@ -245,92 +254,120 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
         })}
       </div>
 
-      {/* Grouped Schedule Slots */}
-      <div className="space-y-4">
-        {visibleAnchors.map((anchor) => {
-          const slotMeds = activeMeds.filter((m) => m.slots.includes(anchor));
-          if (slotMeds.length === 0) return null;
-          const meta = TIME_ANCHOR_META[anchor];
+      {/* Grouped Schedule Slots or Empty State */}
+      {!hasVisibleDoses ? (
+        <div className="bg-white dark:bg-[#1B2A25] rounded-[18px] border border-black/[0.05] dark:border-white/[0.11] p-6 text-center space-y-2">
+          <p className="text-[13.5px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
+            {filter === "all"
+              ? "No medicines scheduled yet"
+              : `No doses scheduled for ${TIME_ANCHOR_META[filter].urduLabel}`}
+          </p>
+          <p className="text-[12px] text-[#52736D] dark:text-[#B6C7C1]">
+            {filter === "all"
+              ? "Use Scan Rx to add a prescription."
+              : "Switch back to All to view your other daily slots."}
+          </p>
+          {filter !== "all" && (
+            <button
+              type="button"
+              onClick={() => setFilter("all")}
+              className="mt-1 inline-flex items-center justify-center h-9 px-4 rounded-full bg-[#F0F5F3] dark:bg-[#263832] text-[#0B7A6F] dark:text-[#8DE0CF] text-[12px] font-semibold cursor-pointer"
+            >
+              Show all doses
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {visibleAnchors.map((anchor) => {
+            const slotMeds = activeMeds.filter((m) => m.slots.includes(anchor));
+            if (slotMeds.length === 0) return null;
+            const meta = TIME_ANCHOR_META[anchor];
 
-          return (
-            <section key={anchor} className="space-y-2">
-              <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2">
-                  <AnchorIcon anchor={anchor} />
-                  <span className="text-[13px] font-bold text-[#12312B] dark:text-[#F3F8F5]">
-                    {meta.urduLabel}
+            return (
+              <section key={anchor} className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2">
+                    <AnchorIcon anchor={anchor} />
+                    <span className="text-[13px] font-bold text-[#12312B] dark:text-[#F3F8F5]">
+                      {meta.urduLabel}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] font-medium text-[#52736D] dark:text-[#B6C7C1]">
+                    {meta.timeRange}
                   </span>
                 </div>
-                <span className="font-mono text-[11px] font-medium text-[#52736D] dark:text-[#B6C7C1]">
-                  {meta.timeRange}
-                </span>
-              </div>
 
-              <div className="bg-white dark:bg-[#1B2A25] rounded-[18px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_2px_rgba(18,49,43,0.03)] divide-y divide-[#EFF4F2] dark:divide-white/[0.10] overflow-hidden transition-colors duration-300">
-                {slotMeds.map((med) => {
-                  const taken = Boolean(takenToday[`${med.id}-${anchor}`]);
-                  const meal = formatMealRelation(med.mealRelation);
+                <div className="bg-white dark:bg-[#1B2A25] rounded-[18px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_2px_rgba(18,49,43,0.03)] divide-y divide-[#EFF4F2] dark:divide-white/[0.10] overflow-hidden transition-colors duration-300">
+                  {slotMeds.map((med) => {
+                    const taken = Boolean(takenToday[`${med.id}-${anchor}`]);
+                    const meal = formatMealRelation(med.mealRelation);
 
-                  return (
-                    <div
-                      key={`${med.id}-${anchor}`}
-                      className={`flex items-center gap-3 p-3.5 transition-colors ${
-                        taken
-                          ? "bg-[#F8FAF9] dark:bg-[#18241F]"
-                          : "bg-white dark:bg-[#1B2A25]"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          toggleDoseTaken(med.id, anchor);
-                          if (!taken) onToast(`${med.brandName} marked taken`);
-                        }}
-                        aria-label={`Mark ${med.brandName} taken`}
-                        className={`w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition-all active:scale-90 cursor-pointer ${
+                    return (
+                      <div
+                        key={`${med.id}-${anchor}`}
+                        className={`flex items-center gap-3 p-3.5 transition-colors ${
                           taken
-                            ? "bg-[#0B7A6F] border-[#0B7A6F] text-white"
-                            : "border-[#C4D4D0] dark:border-[#657E75] hover:border-[#0B7A6F]"
+                            ? "bg-[#F8FAF9] dark:bg-[#18241F]"
+                            : "bg-white dark:bg-[#1B2A25]"
                         }`}
                       >
-                        {taken && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            toggleDoseTaken(med.id, anchor);
+                            if (!taken) onToast(`${med.brandName} marked taken`);
+                          }}
+                          aria-label={`Mark ${med.brandName} taken`}
+                          className="w-10 h-10 -m-1.5 flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <span
+                            className={`w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all active:scale-90 ${
+                              taken
+                                ? "bg-[#0B7A6F] border-[#0B7A6F] text-white"
+                                : "border-[#C4D4D0] dark:border-[#657E75] hover:border-[#0B7A6F]"
+                            }`}
+                          >
+                            {taken && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                          </span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setSelectedMed(med)}
-                        className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 cursor-pointer"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-baseline gap-1.5">
-                            <p
-                              className={`text-[14px] font-semibold truncate ${
-                                taken
-                                  ? "line-through text-[#8FA8A2] dark:text-[#8FA69E]"
-                                  : "text-[#12312B] dark:text-[#F3F8F5]"
-                              }`}
-                            >
-                              {med.brandName}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMed(med)}
+                          className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 py-0.5 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-baseline gap-1.5">
+                              <p
+                                className={`text-[14px] font-semibold truncate ${
+                                  taken
+                                    ? "line-through text-[#8FA8A2] dark:text-[#8FA69E]"
+                                    : "text-[#12312B] dark:text-[#F3F8F5]"
+                                }`}
+                              >
+                                {med.brandName}
+                              </p>
+                              <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] shrink-0">
+                                {med.strength}
+                              </span>
+                            </div>
+                            <p className="text-[12px] text-[#52736D] dark:text-[#B6C7C1] truncate mt-0.5">
+                              {med.dosageText} · {meal.ur}
                             </p>
-                            <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] shrink-0">
-                              {med.strength}
-                            </span>
                           </div>
-                          <p className="text-[12px] text-[#52736D] dark:text-[#B6C7C1] truncate mt-0.5">
-                            {med.dosageText} · {meal.ur}
-                          </p>
-                        </div>
 
-                        <ChevronRight className="w-4 h-4 text-[#C4D4D0] dark:text-[#657E75] shrink-0" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+                          <ChevronRight className="w-4 h-4 text-[#C4D4D0] dark:text-[#657E75] shrink-0" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
 
       {/* Interactive Medicine Detail Sheet */}
       <BottomSheet
@@ -340,9 +377,9 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
       >
         {selectedMed && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between text-[13px] text-[#52736D] dark:text-[#B6C7C1] pb-3 border-b border-[#EFF4F2] dark:border-white/[0.10]">
-              <span>{selectedMed.genericName}</span>
-              <span className="font-mono font-semibold text-[#12312B] dark:text-[#F3F8F5] bg-[#F0F5F3] dark:bg-[#263832] px-2 py-0.5 rounded-md">
+            <div className="flex items-center justify-between gap-2 text-[13px] text-[#52736D] dark:text-[#B6C7C1] pb-3 border-b border-[#EFF4F2] dark:border-white/[0.10]">
+              <span className="truncate">{selectedMed.genericName}</span>
+              <span className="font-mono font-semibold text-[#12312B] dark:text-[#F3F8F5] bg-[#F0F5F3] dark:bg-[#263832] px-2 py-0.5 rounded-md shrink-0">
                 {selectedMed.frequencyCode}
               </span>
             </div>
@@ -387,8 +424,17 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
               }
               className="w-full h-11 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] text-white text-[13.5px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <Volume2 className="w-4 h-4" />
-              <span>Listen in Urdu</span>
+              {isSpeaking ? (
+                <>
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Stop Audio</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-4 h-4" />
+                  <span>Listen in Urdu</span>
+                </>
+              )}
             </button>
           </div>
         )}

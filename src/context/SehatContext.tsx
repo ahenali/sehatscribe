@@ -87,14 +87,31 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed.patientName) setPatientName(parsed.patientName);
-          if (parsed.ageGender) setAgeGender(parsed.ageGender);
-          if (Array.isArray(parsed.activeMeds)) setActiveMeds(parsed.activeMeds);
+          if (typeof parsed.patientName === "string") setPatientName(parsed.patientName);
+          if (typeof parsed.ageGender === "string") setAgeGender(parsed.ageGender);
+          if (Array.isArray(parsed.activeMeds)) {
+            const safeMeds = parsed.activeMeds.filter(
+              (m: unknown): m is DecodedMedication =>
+                Boolean(m) &&
+                typeof m === "object" &&
+                typeof (m as DecodedMedication).id === "string" &&
+                typeof (m as DecodedMedication).brandName === "string" &&
+                Array.isArray((m as DecodedMedication).slots) &&
+                Array.isArray((m as DecodedMedication).ingredients)
+            );
+            setActiveMeds(safeMeds);
+          }
           if (Array.isArray(parsed.conflicts)) setConflicts(parsed.conflicts);
-          if (parsed.takenToday) setTakenToday(parsed.takenToday);
-          if (parsed.latestBrief) setLatestBrief(parsed.latestBrief);
-          if (parsed.followUpDate) setFollowUpDate(parsed.followUpDate);
-          if (parsed.lastAudioSummary) setLastAudioSummary(parsed.lastAudioSummary);
+          if (parsed.takenToday && typeof parsed.takenToday === "object") {
+            setTakenToday(parsed.takenToday);
+          }
+          if (parsed.latestBrief && typeof parsed.latestBrief === "object") {
+            setLatestBrief(parsed.latestBrief);
+          }
+          if (typeof parsed.followUpDate === "string") setFollowUpDate(parsed.followUpDate);
+          if (typeof parsed.lastAudioSummary === "string") {
+            setLastAudioSummary(parsed.lastAudioSummary);
+          }
         }
       } catch {
         // Ignore corrupt storage
