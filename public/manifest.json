@@ -1,0 +1,24 @@
+{
+  "name": "SehatScribe — Clinic Intake & Rx Schedule",
+  "short_name": "SehatScribe",
+  "description": "AI-Powered Prescription Manager & Clinic Intake Companion.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F8F7",
+  "theme_color": "#0B7F73",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/brand/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/brand/app-icon-1024.svg",
+      "sizes": "1024x1024",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
