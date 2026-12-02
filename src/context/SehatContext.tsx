@@ -1,8 +1,27 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { ConflictWarning, DecodedMedication, DoctorBrief } from "@/types/sehat";
+import {
+  ConflictWarning,
+  DecodedMedication,
+  DoctorBrief,
+  MealRelation,
+  TimeAnchor,
+} from "@/types/sehat";
 import { detectMedicationConflicts } from "@/lib/conflict-engine";
+
+export function slotsToFrequencyCode(slots: TimeAnchor[]): string {
+  const m = slots.includes("fajr_breakfast") ? "1" : "0";
+  const a = slots.includes("zuhr_lunch") ? "1" : "0";
+  const e = slots.includes("maghrib_dinner") ? "1" : "0";
+  const n = slots.includes("isha_bedtime");
+  if (slots.length === 1 && n) return "0+0+1 (HS)";
+  if (slots.length === 1) return `${m}+${a}+${e} (OD)`;
+  if (slots.length === 2) return `${m}+${a}+${e} (BD)`;
+  if (slots.length === 3) return `${m}+${a}+${e} (TDS)`;
+  if (slots.length === 4) return "1+1+1+1 (QID)";
+  return "OD";
+}
 
 interface SehatState {
   patientName: string;
@@ -21,6 +40,17 @@ interface SehatState {
     followUpDate?: string;
     urduSummaryAudioText: string;
   }) => void;
+  addManualMedication: (med: DecodedMedication) => void;
+  updateMedicationSchedule: (
+    id: string,
+    updates: {
+      slots: TimeAnchor[];
+      mealRelation: MealRelation;
+      dosageText?: string;
+      durationDays?: number;
+      isOngoing?: boolean;
+    }
+  ) => void;
   removeMedication: (id: string) => void;
   confirmMedication: (id: string) => void;
   saveDoctorBrief: (brief: DoctorBrief) => void;
@@ -156,6 +186,7 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
   const setPatientInfo = (name: string, ag: string) => {
     setPatientName(name);
     setAgeGender(ag);
+    setConflicts(detectMedicationConflicts(activeMeds, [], ag));
   };
 
   const toggleDoseTaken = (medId: string, slot: string) => {
@@ -173,6 +204,41 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
     setConflicts(params.conflicts);
     if (params.followUpDate) setFollowUpDate(params.followUpDate);
     if (params.urduSummaryAudioText) setLastAudioSummary(params.urduSummaryAudioText);
+  };
+
+  const addManualMedication = (med: DecodedMedication) => {
+    setActiveMeds((prev) => {
+      const next = [med, ...prev];
+      setConflicts(detectMedicationConflicts([med], prev, ageGender));
+      return next;
+    });
+  };
+
+  const updateMedicationSchedule = (
+    id: string,
+    updates: {
+      slots: TimeAnchor[];
+      mealRelation: MealRelation;
+      dosageText?: string;
+      durationDays?: number;
+      isOngoing?: boolean;
+    }
+  ) => {
+    setActiveMeds((prev) =>
+      prev.map((m) => {
+        if (m.id !== id) return m;
+        const nextSlots = updates.slots.length > 0 ? updates.slots : m.slots;
+        return {
+          ...m,
+          slots: nextSlots,
+          mealRelation: updates.mealRelation,
+          dosageText: updates.dosageText ?? m.dosageText,
+          durationDays: updates.durationDays ?? m.durationDays,
+          isOngoing: updates.isOngoing ?? m.isOngoing,
+          frequencyCode: slotsToFrequencyCode(nextSlots),
+        };
+      })
+    );
   };
 
   const removeMedication = (id: string) => {
@@ -229,6 +295,8 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
         setPatientInfo,
         toggleDoseTaken,
         addScannedPrescription,
+        addManualMedication,
+        updateMedicationSchedule,
         removeMedication,
         confirmMedication,
         saveDoctorBrief,
