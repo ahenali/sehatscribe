@@ -178,7 +178,7 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
   const removeMedication = (id: string) => {
     setActiveMeds((prev) => {
       const next = prev.filter((m) => m.id !== id);
-      setConflicts(detectMedicationConflicts(next, []));
+      setConflicts(detectMedicationConflicts(next, [], ageGender));
       return next;
     });
   };

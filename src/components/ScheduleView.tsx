@@ -338,7 +338,7 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
                           className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 py-0.5 cursor-pointer"
                         >
                           <div className="min-w-0">
-                            <div className="flex items-baseline gap-1.5">
+                            <div className="flex items-baseline gap-1.5 min-w-0">
                               <p
                                 className={`text-[14px] font-semibold truncate ${
                                   taken
@@ -351,6 +351,19 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
                               <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] shrink-0">
                                 {med.strength}
                               </span>
+                              {med.variantLabel && (
+                                <span
+                                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${
+                                    med.targetGroup === "women"
+                                      ? "bg-[#FCE7F3] dark:bg-[#4A1D33] text-[#9D174D] dark:text-[#F9A8D4]"
+                                      : med.targetGroup === "men"
+                                      ? "bg-[#E0F2FE] dark:bg-[#173347] text-[#0369A1] dark:text-[#7DD3FC]"
+                                      : "bg-[#FEF3C7] dark:bg-[#55360E] text-[#B45309] dark:text-[#F6CE78]"
+                                  }`}
+                                >
+                                  {med.variantLabel}
+                                </span>
+                              )}
                             </div>
                             <p className="text-[12px] text-[#52736D] dark:text-[#B6C7C1] truncate mt-0.5">
                               {med.dosageText} · {meal.ur}

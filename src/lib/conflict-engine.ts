@@ -1,12 +1,31 @@
 import { ConflictWarning, DecodedMedication } from "@/types/sehat";
 
+function inferPatientSex(ageGender?: string): "men" | "women" | null {
+  if (!ageGender) return null;
+  const lower = ageGender.trim().toLowerCase();
+  if (/\bfemale\b|\bwoman\b|\bgirl\b|\d+\s*f\b|^f$/.test(lower)) return "women";
+  if (/\bmale\b|\bman\b|\bboy\b|\d+\s*m\b|^m$/.test(lower)) return "men";
+  return null;
+}
+
+function inferMedTargetGroup(med: DecodedMedication): "men" | "women" | null {
+  if (med.targetGroup === "men" || med.targetGroup === "women") {
+    return med.targetGroup;
+  }
+  const combined = `${med.brandName} ${med.variantLabel || ""} ${med.genericName}`.toLowerCase();
+  if (/\bwomen\b|\bfemale\b|\bwomen's\b/.test(combined)) return "women";
+  if (/\bmen\b|\bmale\b|\bmen's\b/.test(combined)) return "men";
+  return null;
+}
+
 /**
- * Checks newly decoded medications against each other and against
- * the patient's existing active medications for safety conflicts.
+ * Checks newly decoded medications against each other, against
+ * the patient's existing active medications, and against patient profile gender/variant rules.
  */
 export function detectMedicationConflicts(
   newMeds: DecodedMedication[],
-  existingActiveMeds: DecodedMedication[]
+  existingActiveMeds: DecodedMedication[],
+  patientAgeGender?: string
 ): ConflictWarning[] {
   const warnings: ConflictWarning[] = [];
   const allMeds = [...existingActiveMeds, ...newMeds];
@@ -27,7 +46,6 @@ export function detectMedicationConflicts(
 
   for (const [ingredient, brands] of ingredientMap.entries()) {
     if (brands.length > 1) {
-      // Only flag if at least one of them is in newMeds
       const touchesNew = newMeds.some((m) => brands.includes(m.brandName));
       if (touchesNew) {
         warnings.push({
@@ -92,6 +110,26 @@ export function detectMedicationConflicts(
       urduDescription: `${sensitiveMeds.map((m) => m.brandName).join(", ")} ko ${absorptionBlockers.map((m) => m.brandName).join(", ")} se kam az kam 2 se 4 ghante ke waqfay se lein.`,
       medsInvolved: involved,
     });
+  }
+
+  // 4. Gender-specific formulation mismatch (e.g. Centrum Women vs Centrum Men)
+  const patientSex = inferPatientSex(patientAgeGender);
+  if (patientSex) {
+    for (const med of newMeds) {
+      const medTarget = inferMedTargetGroup(med);
+      if (medTarget && medTarget !== patientSex) {
+        const expectedLabel = patientSex === "men" ? "Men" : "Women";
+        const foundLabel = medTarget === "men" ? "Men" : "Women";
+        warnings.push({
+          id: `gender-variant-${med.id}`,
+          severity: "moderate",
+          title: `Formulation Mismatch: ${med.brandName}`,
+          description: `${med.brandName} is formulated for ${foundLabel}, while the patient profile is ${patientAgeGender}. Confirm with your pharmacist if the ${expectedLabel} variant was intended.`,
+          urduDescription: `${med.brandName} khas taur par ${medTarget === "men" ? "mardon" : "khawateen"} ke liye hai, jabke patient profile ${patientAgeGender} hai. Pharmacy se ${expectedLabel} pack ki tasdeeq kar lein.`,
+          medsInvolved: [med.brandName],
+        });
+      }
+    }
   }
 
   return warnings;

@@ -5,12 +5,15 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  Image as ImageIcon,
   Loader2,
   ShieldAlert,
   Trash2,
 } from "lucide-react";
 import { useSehat } from "@/context/SehatContext";
-import { PrescriptionScanResult } from "@/types/sehat";
+import { matchFormularyBrand } from "@/data/pk-formulary";
+import { detectMedicationConflicts } from "@/lib/conflict-engine";
+import { DecodedMedication, PrescriptionScanResult } from "@/types/sehat";
 
 const MAX_UPLOAD_BYTES = 3.5 * 1024 * 1024;
 
@@ -65,8 +68,9 @@ export function ScanRxView({
   onSaved: () => void;
   onToast: (msg: string) => void;
 }) {
-  const { activeMeds, addScannedPrescription } = useSehat();
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { activeMeds, ageGender, addScannedPrescription } = useSehat();
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -83,7 +87,9 @@ export function ScanRxView({
       if (uploadFile) {
         uploadFile = await compressImageIfNeeded(uploadFile);
         if (uploadFile.size > MAX_UPLOAD_BYTES) {
-          throw new Error("Photo is too large (max 3.5 MB). Please crop closer to the prescription.");
+          throw new Error(
+            "Photo is too large (max 3.5 MB). Please crop closer to the prescription."
+          );
         }
       }
 
@@ -91,6 +97,7 @@ export function ScanRxView({
       if (uploadFile) body.append("image", uploadFile, uploadFile.name);
       if (sampleScenario) body.append("sampleScenario", sampleScenario);
       body.append("activeMeds", JSON.stringify(activeMeds));
+      body.append("patientAgeGender", ageGender);
 
       const res = await fetch("/api/prescription", {
         method: "POST",
@@ -101,7 +108,9 @@ export function ScanRxView({
       try {
         data = JSON.parse(text);
       } catch {
-        throw new Error("Unable to read server response. Please try a clearer or smaller photo.");
+        throw new Error(
+          "Unable to read server response. Please try a clearer or smaller photo."
+        );
       }
       if (!res.ok) throw new Error(data.error || "Failed to decode prescription");
       setResult(data);
@@ -131,19 +140,25 @@ export function ScanRxView({
     void analyzeImage(file);
   };
 
-  const removeDecodedMed = (id: string) => {
+  const updateMedicationsAndConflicts = (nextMeds: DecodedMedication[]) => {
     if (!result) return;
+    const nextConflicts = detectMedicationConflicts(nextMeds, activeMeds, ageGender);
     setResult({
       ...result,
-      medications: result.medications.filter((m) => m.id !== id),
+      medications: nextMeds,
+      conflicts: nextConflicts,
     });
+  };
+
+  const removeDecodedMed = (id: string) => {
+    if (!result) return;
+    updateMedicationsAndConflicts(result.medications.filter((m) => m.id !== id));
   };
 
   const confirmDecodedMed = (id: string) => {
     if (!result) return;
-    setResult({
-      ...result,
-      medications: result.medications.map((m) =>
+    updateMedicationsAndConflicts(
+      result.medications.map((m) =>
         m.id === id
           ? {
               ...m,
@@ -152,8 +167,30 @@ export function ScanRxView({
               userConfirmed: true,
             }
           : m
-      ),
+      )
+    );
+  };
+
+  const selectMedVariant = (id: string, variantBrand: string) => {
+    if (!result) return;
+    const match = matchFormularyBrand(variantBrand);
+    const nextMeds = result.medications.map((m) => {
+      if (m.id !== id) return m;
+      return {
+        ...m,
+        brandName: match?.brand || variantBrand,
+        genericName: match?.generic || m.genericName,
+        ingredients: match?.ingredients || m.ingredients,
+        targetGroup: match?.targetGroup,
+        variantLabel: match?.variantLabel || variantBrand,
+        urduInstruction: match?.urduNote || m.urduInstruction,
+        confidence: "high" as const,
+        confidenceReason: undefined,
+        userConfirmed: true,
+      };
     });
+    updateMedicationsAndConflicts(nextMeds);
+    onToast(`Selected ${variantBrand}`);
   };
 
   const handleSaveToSchedule = () => {
@@ -173,29 +210,39 @@ export function ScanRxView({
 
   return (
     <div className="space-y-4 pb-4 animate-fade-in">
-      <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_3px_rgba(18,49,43,0.05)] p-4 space-y-4 transition-colors duration-300">
+      <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_3px_rgba(18,49,43,0.05)] p-4 space-y-3.5 transition-colors duration-300">
         <div>
           <h1 className="text-[16px] font-bold tracking-[-0.02em] text-[#12312B] dark:text-[#F3F8F5]">
-            Scan Prescription
+            Scan Prescription / Receipt
           </h1>
           <p className="text-[12.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
-            Snap a parchi to decode Pakistani brands and check active conflicts
+            Capture or choose a photo from gallery to decode brands &amp; variants
           </p>
         </div>
 
+        {/* Dedicated Camera & Gallery Inputs */}
         <input
-          ref={fileInputRef}
+          ref={cameraInputRef}
           type="file"
           accept="image/*"
+          capture="environment"
+          onChange={handleFileChange}
+          className="hidden"
+        />
+        <input
+          ref={galleryInputRef}
+          type="file"
+          accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
           onChange={handleFileChange}
           className="hidden"
         />
 
+        {/* Tap dropzone opens Gallery / File Picker directly */}
         <button
           type="button"
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => galleryInputRef.current?.click()}
           disabled={loading}
-          className="w-full rounded-2xl border border-dashed border-[#C4D4D0] dark:border-[#3B574F] hover:border-[#0B7A6F] dark:hover:border-[#8DE0CF] bg-[#F5F8F7] dark:bg-[#263832] hover:bg-[#E6F6F3]/60 dark:hover:bg-[#30483F] p-6 flex flex-col items-center justify-center gap-2.5 transition-all active:scale-[0.99] cursor-pointer"
+          className="w-full rounded-2xl border border-dashed border-[#C4D4D0] dark:border-[#3B574F] hover:border-[#0B7A6F] dark:hover:border-[#8DE0CF] bg-[#F5F8F7] dark:bg-[#263832] hover:bg-[#E6F6F3]/60 dark:hover:bg-[#30483F] p-5 flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
         >
           {previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -206,22 +253,44 @@ export function ScanRxView({
             />
           ) : (
             <>
-              <div className="w-12 h-12 rounded-2xl bg-[#E6F6F3] dark:bg-[#0B7F73]/30 flex items-center justify-center text-[#0B7A6F] dark:text-[#8DE0CF]">
-                <Camera className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-2xl bg-[#E6F6F3] dark:bg-[#0B7F73]/30 flex items-center justify-center text-[#0B7A6F] dark:text-[#8DE0CF]">
+                <ImageIcon className="w-5 h-5" />
               </div>
               <div className="text-center">
                 <p className="text-[13.5px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-                  Take Photo or Upload Image
+                  Tap to Select Photo from Gallery
                 </p>
                 <p className="text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
-                  Handwritten or printed prescriptions
+                  Handwritten parchi or pharmacy receipt
                 </p>
               </div>
             </>
           )}
         </button>
 
-        {/* Quick-test samples: 2-column grid with min-w-0 so it never overflows 360px cards */}
+        {/* Explicit Camera & Gallery Action Buttons */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => cameraInputRef.current?.click()}
+            className="h-11 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] disabled:opacity-50 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
+          >
+            <Camera className="w-4 h-4 shrink-0" />
+            <span>Take Photo</span>
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => galleryInputRef.current?.click()}
+            className="h-11 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] disabled:opacity-50 text-[#12312B] dark:text-[#F3F8F5] text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
+          >
+            <ImageIcon className="w-4 h-4 text-[#0B7A6F] dark:text-[#8DE0CF] shrink-0" />
+            <span>From Gallery</span>
+          </button>
+        </div>
+
+        {/* Quick-test samples */}
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -243,10 +312,10 @@ export function ScanRxView({
             className="min-w-0 w-full text-left px-3 py-2.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] transition-colors cursor-pointer"
           >
             <p className="text-[12px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
-              Unclear Rx Sample
+              Variants &amp; Unclear
             </p>
             <p className="text-[11px] text-[#52736D] dark:text-[#B6C7C1] truncate">
-              Risek, Azomax
+              Azomax, Centrum
             </p>
           </button>
         </div>
@@ -286,7 +355,7 @@ export function ScanRxView({
             <div className="bg-[#FEF2F2] dark:bg-[#3A1D20] border border-[#FECACA]/80 dark:border-[#A34850]/65 rounded-2xl p-3 space-y-1.5">
               <div className="flex items-center gap-1.5 text-[#B91C1C] dark:text-[#FFB6B6]">
                 <ShieldAlert className="w-4 h-4 shrink-0" />
-                <p className="text-[12.5px] font-bold">Conflict with Active Meds</p>
+                <p className="text-[12.5px] font-bold">Safety &amp; Conflict Notice</p>
               </div>
               {result.conflicts.map((c) => (
                 <p
@@ -301,15 +370,28 @@ export function ScanRxView({
 
           <div className="divide-y divide-[#EFF4F2] dark:divide-white/[0.10]">
             {result.medications.map((med) => (
-              <div key={med.id} className="py-3 first:pt-1 last:pb-1 space-y-1.5">
+              <div key={med.id} className="py-3 first:pt-1 last:pb-1 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-baseline gap-1.5 min-w-0">
+                  <div className="flex items-baseline gap-1.5 min-w-0 flex-wrap">
                     <p className="text-[14px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
                       {med.brandName}
                     </p>
                     <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] shrink-0">
                       {med.strength}
                     </span>
+                    {med.variantLabel && (
+                      <span
+                        className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                          med.targetGroup === "women"
+                            ? "bg-[#FCE7F3] dark:bg-[#4A1D33] text-[#9D174D] dark:text-[#F9A8D4]"
+                            : med.targetGroup === "men"
+                            ? "bg-[#E0F2FE] dark:bg-[#173347] text-[#0369A1] dark:text-[#7DD3FC]"
+                            : "bg-[#FEF3C7] dark:bg-[#55360E] text-[#B45309] dark:text-[#F6CE78]"
+                        }`}
+                      >
+                        {med.variantLabel}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
@@ -347,6 +429,36 @@ export function ScanRxView({
                 <p className="text-[12px] text-[#284B44] dark:text-[#D7E7E1]">
                   {med.urduInstruction}
                 </p>
+
+                {/* Gender / Formulation Variant Selector */}
+                {med.variantOptions && med.variantOptions.length > 0 && (
+                  <div className="space-y-1.5 pt-0.5">
+                    <p className="text-[11px] font-semibold text-[#52736D] dark:text-[#B6C7C1]">
+                      Confirm Formulation Variant:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {med.variantOptions.map((opt) => {
+                        const selected =
+                          med.brandName.toLowerCase() === opt.toLowerCase();
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => selectMedVariant(med.id, opt)}
+                            className={`min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                              selected
+                                ? "bg-[#0B7A6F] text-white"
+                                : "bg-[#F0F5F3] dark:bg-[#263832] text-[#12312B] dark:text-[#E2ECE8] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46]"
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {med.confidenceReason && (
                   <p className="text-[11px] text-[#B45309] dark:text-[#F6CE78] bg-[#FEF3C7]/60 dark:bg-[#55360E]/70 px-2.5 py-1 rounded-lg">
                     {med.confidenceReason}

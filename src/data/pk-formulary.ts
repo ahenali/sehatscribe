@@ -1,19 +1,10 @@
 import { FormularyEntry } from "@/types/sehat";
 
 /**
- * Curated Pakistani clinic formulary (DRAP-registered common brands).
- * Used to ground Vision OCR output and run deterministic safety checks.
+ * Curated Pakistani clinic formulary (DRAP-registered common brands & OTC supplements).
+ * Used to ground Vision OCR output and run deterministic safety & variant checks.
  */
 export const PK_FORMULARY: FormularyEntry[] = [
-  {
-    brand: "Panadol",
-    generic: "Paracetamol",
-    ingredients: ["paracetamol"],
-    drugClass: "Analgesic / Antipyretic",
-    commonStrengths: ["500mg", "1000mg"],
-    defaultMealRelation: "after_meal",
-    urduNote: "Bukhar aur dard ke liye",
-  },
   {
     brand: "Panadol CF",
     generic: "Paracetamol + Pseudoephedrine + Chlorpheniramine",
@@ -22,6 +13,15 @@ export const PK_FORMULARY: FormularyEntry[] = [
     commonStrengths: ["500mg/30mg/2mg"],
     defaultMealRelation: "after_meal",
     urduNote: "Zukam aur bukhar ke liye (neend aa sakti hai)",
+  },
+  {
+    brand: "Panadol",
+    generic: "Paracetamol",
+    ingredients: ["paracetamol"],
+    drugClass: "Analgesic / Antipyretic",
+    commonStrengths: ["500mg", "1000mg"],
+    defaultMealRelation: "after_meal",
+    urduNote: "Bukhar aur dard ke liye",
   },
   {
     brand: "Arinac",
@@ -159,6 +159,66 @@ export const PK_FORMULARY: FormularyEntry[] = [
     urduNote: "Cholesterol ke liye, aam taur par raat ko",
   },
   {
+    brand: "Centrum Silver 50+ Men",
+    generic: "Multivitamin & Multimineral (Men 50+)",
+    ingredients: ["multivitamin", "zinc", "vitamin_d3", "lycopene"],
+    drugClass: "Gender & Age-Specific Multivitamin",
+    commonStrengths: ["1 Tablet"],
+    defaultMealRelation: "after_meal",
+    urduNote: "50 saal se zyada mardon ke liye rozana nashtay ke baad 1 goli",
+    targetGroup: "men",
+    variantLabel: "Men 50+",
+    variantOptions: ["Centrum Silver 50+ Men", "Centrum Silver 50+ Women", "Centrum Men", "Centrum Women"],
+  },
+  {
+    brand: "Centrum Silver 50+ Women",
+    generic: "Multivitamin & Multimineral (Women 50+)",
+    ingredients: ["multivitamin", "calcium", "vitamin_d3"],
+    drugClass: "Gender & Age-Specific Multivitamin",
+    commonStrengths: ["1 Tablet"],
+    defaultMealRelation: "after_meal",
+    urduNote: "50 saal se zyada khawateen ke liye rozana nashtay ke baad 1 goli",
+    targetGroup: "women",
+    variantLabel: "Women 50+",
+    variantOptions: ["Centrum Silver 50+ Women", "Centrum Silver 50+ Men", "Centrum Women", "Centrum Men"],
+  },
+  {
+    brand: "Centrum Men",
+    generic: "Multivitamin & Multimineral (Men)",
+    ingredients: ["multivitamin", "zinc", "selenium", "magnesium"],
+    drugClass: "Gender-Specific Multivitamin",
+    commonStrengths: ["1 Tablet"],
+    defaultMealRelation: "after_meal",
+    urduNote: "Mardon ke liye rozana nashtay ya khane ke baad 1 goli",
+    targetGroup: "men",
+    variantLabel: "For Men",
+    variantOptions: ["Centrum Men", "Centrum Women", "Centrum Silver 50+ Men", "Centrum Silver 50+ Women"],
+  },
+  {
+    brand: "Centrum Women",
+    generic: "Multivitamin & Multimineral (Women + Iron/Folate)",
+    ingredients: ["multivitamin", "iron", "folic_acid", "calcium"],
+    drugClass: "Gender-Specific Multivitamin",
+    commonStrengths: ["1 Tablet"],
+    defaultMealRelation: "after_meal",
+    urduNote: "Khawateen ke liye (iron aur calcium shamil) — khane ke baad 1 goli",
+    targetGroup: "women",
+    variantLabel: "For Women",
+    variantOptions: ["Centrum Women", "Centrum Men", "Centrum Silver 50+ Women", "Centrum Silver 50+ Men"],
+  },
+  {
+    brand: "Centrum",
+    generic: "Multivitamin & Multimineral (Specify Men / Women)",
+    ingredients: ["multivitamin"],
+    drugClass: "Multivitamin (Variant Needed)",
+    commonStrengths: ["1 Tablet"],
+    defaultMealRelation: "after_meal",
+    urduNote: "Nashtay ke baad 1 goli — tasdeeq karein ke Men ya Women wala pack hai",
+    targetGroup: "general",
+    variantLabel: "Select Men / Women",
+    variantOptions: ["Centrum Men", "Centrum Women", "Centrum Silver 50+ Men", "Centrum Silver 50+ Women"],
+  },
+  {
     brand: "Surbex-Z",
     generic: "Vitamin B-Complex + Vitamin C + Zinc",
     ingredients: ["vitamin_b", "vitamin_c", "zinc"],
@@ -196,19 +256,22 @@ export const PK_FORMULARY: FormularyEntry[] = [
   },
 ];
 
+const SORTED_FORMULARY = [...PK_FORMULARY].sort(
+  (a, b) => b.brand.length - a.brand.length
+);
+
 export function matchFormularyBrand(name: string): FormularyEntry | undefined {
   const normalized = name.trim().toLowerCase();
-  const exactBrand = PK_FORMULARY.find(
+  if (!normalized) return undefined;
+
+  const exact = SORTED_FORMULARY.find(
     (entry) => entry.brand.toLowerCase() === normalized
   );
-  if (exactBrand) return exactBrand;
+  if (exact) return exact;
 
-  const exactGeneric = PK_FORMULARY.find(
-    (entry) => entry.generic.toLowerCase() === normalized
+  return SORTED_FORMULARY.find(
+    (entry) =>
+      normalized.includes(entry.brand.toLowerCase()) ||
+      entry.generic.toLowerCase() === normalized
   );
-  if (exactGeneric) return exactGeneric;
-
-  return [...PK_FORMULARY]
-    .sort((a, b) => b.brand.length - a.brand.length)
-    .find((entry) => normalized.includes(entry.brand.toLowerCase()));
 }

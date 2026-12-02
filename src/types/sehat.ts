@@ -8,6 +8,8 @@ export type MealRelation = "before_meal" | "after_meal" | "with_meal" | "anytime
 
 export type ConfidenceLevel = "high" | "medium" | "low";
 
+export type TargetGroup = "men" | "women" | "adults_50_plus" | "general";
+
 export interface FormularyEntry {
   brand: string;
   generic: string;
@@ -16,6 +18,9 @@ export interface FormularyEntry {
   commonStrengths: string[];
   defaultMealRelation: MealRelation;
   urduNote: string;
+  targetGroup?: TargetGroup;
+  variantLabel?: string;
+  variantOptions?: string[];
 }
 
 export interface DecodedMedication {
@@ -32,6 +37,9 @@ export interface DecodedMedication {
   confidence: ConfidenceLevel;
   confidenceReason?: string;
   userConfirmed?: boolean;
+  targetGroup?: TargetGroup;
+  variantLabel?: string;
+  variantOptions?: string[];
   urduInstruction: string;
   isOngoing?: boolean;
   prescribedBy?: string;

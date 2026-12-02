@@ -141,7 +141,7 @@ export async function runPrescriptionVisionAgent(params: {
 
   try {
     const brandHints = PK_FORMULARY.map((f) => `${f.brand} (${f.generic})`).join(", ");
-    const prompt = `You are a Pakistani clinic prescription decoder. Read this handwritten or printed prescription image carefully.
+    const prompt = `You are a Pakistani clinic prescription and pharmacy receipt decoder. Read this handwritten or printed prescription/receipt image carefully.
 Common Pakistani brands for reference: ${brandHints}.
 Decode Pakistani shorthand:
 - "1+0+1" or "BD" => slots: ["fajr_breakfast", "maghrib_dinner"]
@@ -150,7 +150,10 @@ Decode Pakistani shorthand:
 - "0+0+1" or "HS" => slots: ["isha_bedtime"]
 - "AC" => before_meal, "PC" => after_meal.
 
-If handwriting for a medicine name is ambiguous or hard to read, set confidence to "low" or "medium" and explain why in confidenceReason. Never guess silently.
+Check carefully for gender-specific or formulation-specific products (for example: Centrum Men vs Centrum Women vs Centrum Silver 50+ Men/Women, Panadol vs Panadol CF, Augmentin 625mg vs 1g):
+- Keep the exact variant in brandName (e.g., "Centrum Men" or "Centrum Women") and set targetGroup ("men", "women", or "general") and variantLabel (e.g., "For Men", "For Women", "Men 50+").
+- If only an ambiguous base name like "Centrum" is written without specifying Men or Women, set confidence to "medium", explain in confidenceReason that the Men/Women variant must be confirmed, and list variantOptions (e.g., ["Centrum Men", "Centrum Women", "Centrum Silver 50+ Men", "Centrum Silver 50+ Women"]).
+- If handwriting for a medicine name is ambiguous or hard to read, set confidence to "low" or "medium" and explain why in confidenceReason. Never guess silently.
 Provide a warm, simple Roman Urdu instruction for each medicine and a combined urduSummaryAudioText suitable for elderly patients.`;
 
     const response = await withModelAndKeyFallback(clients, (ai, model) => ai.models.generateContent({
@@ -188,6 +191,9 @@ Provide a warm, simple Roman Urdu instruction for each medicine and a combined u
                   durationDays: { type: Type.INTEGER },
                   confidence: { type: Type.STRING },
                   confidenceReason: { type: Type.STRING },
+                  targetGroup: { type: Type.STRING },
+                  variantLabel: { type: Type.STRING },
+                  variantOptions: { type: Type.ARRAY, items: { type: Type.STRING } },
                   urduInstruction: { type: Type.STRING },
                 },
                 required: [
@@ -217,6 +223,15 @@ Provide a warm, simple Roman Urdu instruction for each medicine and a combined u
       (m: Record<string, unknown>, idx: number) => {
         const brandName = String(m.brandName || "Unknown Medicine");
         const formularyMatch = matchFormularyBrand(brandName);
+        const rawTarget = String(m.targetGroup || formularyMatch?.targetGroup || "");
+        const targetGroup =
+          rawTarget === "men" || rawTarget === "women" || rawTarget === "adults_50_plus" || rawTarget === "general"
+            ? rawTarget
+            : undefined;
+        const variantOptions = Array.isArray(m.variantOptions)
+          ? (m.variantOptions as unknown[]).filter((v): v is string => typeof v === "string")
+          : formularyMatch?.variantOptions;
+
         return {
           id: `rx-${Date.now()}-${idx}`,
           brandName: formularyMatch?.brand || brandName,
@@ -232,6 +247,11 @@ Provide a warm, simple Roman Urdu instruction for each medicine and a combined u
           durationDays: Number(m.durationDays) || 5,
           confidence: normalizeConfidence(m.confidence as string),
           confidenceReason: m.confidenceReason ? String(m.confidenceReason) : undefined,
+          targetGroup,
+          variantLabel: m.variantLabel
+            ? String(m.variantLabel)
+            : formularyMatch?.variantLabel,
+          variantOptions: variantOptions?.length ? variantOptions : undefined,
           urduInstruction: String(m.urduInstruction || formularyMatch?.urduNote || ""),
           prescribedBy: parsed.doctorName ? String(parsed.doctorName) : undefined,
           addedAt: now,
@@ -438,17 +458,21 @@ function buildDemoPrescription(scenario?: string): {
       },
       {
         id: `demo-c-${Date.now()}`,
-        brandName: "Panadol",
-        genericName: "Paracetamol",
-        ingredients: ["paracetamol"],
-        strength: "500mg",
+        brandName: "Centrum",
+        genericName: "Multivitamin & Multimineral (Specify Men / Women)",
+        ingredients: ["multivitamin"],
+        strength: "1 Tablet",
         dosageText: "1 tablet",
-        frequencyCode: "1+0+1 (BD)",
-        slots: ["fajr_breakfast", "maghrib_dinner"],
+        frequencyCode: "1+0+0 (OD)",
+        slots: ["fajr_breakfast"],
         mealRelation: "after_meal",
-        durationDays: 4,
-        confidence: "high",
-        urduInstruction: "Bukhar ya dard ho to subah aur shaam khane ke baad 1 goli.",
+        durationDays: 30,
+        confidence: "medium",
+        confidenceReason: "Receipt says 'Centrum' without Men/Women — choose the correct formulation below.",
+        targetGroup: "general",
+        variantLabel: "Select Men / Women",
+        variantOptions: ["Centrum Men", "Centrum Women", "Centrum Silver 50+ Men", "Centrum Silver 50+ Women"],
+        urduInstruction: "Nashtay ke baad 1 goli — tasdeeq karein ke Men ya Women wala pack hai.",
         prescribedBy: "Dr. Ayesha Noor",
         addedAt: now,
       },

@@ -65,6 +65,19 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                       <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1]">
                         {med.strength}
                       </span>
+                      {med.variantLabel && (
+                        <span
+                          className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${
+                            med.targetGroup === "women"
+                              ? "bg-[#FCE7F3] dark:bg-[#4A1D33] text-[#9D174D] dark:text-[#F9A8D4]"
+                              : med.targetGroup === "men"
+                              ? "bg-[#E0F2FE] dark:bg-[#173347] text-[#0369A1] dark:text-[#7DD3FC]"
+                              : "bg-[#FEF3C7] dark:bg-[#55360E] text-[#B45309] dark:text-[#F6CE78]"
+                          }`}
+                        >
+                          {med.variantLabel}
+                        </span>
+                      )}
                       {med.isOngoing && (
                         <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[#F0F5F3] dark:bg-[#263832] text-[#52736D] dark:text-[#8DE0CF]">
                           Ongoing

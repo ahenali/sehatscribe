@@ -69,6 +69,12 @@ export async function POST(req: NextRequest) {
     }
 
     const sampleScenarioValue = formData.get("sampleScenario");
+    const patientAgeGenderValue = formData.get("patientAgeGender");
+    const patientAgeGender =
+      typeof patientAgeGenderValue === "string"
+        ? patientAgeGenderValue.trim().slice(0, 24)
+        : undefined;
+
     const decoded = await runPrescriptionVisionAgent({
       base64Image:
         image instanceof File && image.size > 0
@@ -79,7 +85,11 @@ export async function POST(req: NextRequest) {
         typeof sampleScenarioValue === "string" ? sampleScenarioValue : undefined,
     });
 
-    const conflicts = detectMedicationConflicts(decoded.medications, activeMeds);
+    const conflicts = detectMedicationConflicts(
+      decoded.medications,
+      activeMeds,
+      patientAgeGender
+    );
 
     const payload: PrescriptionScanResult = {
       doctorName: decoded.doctorName,
