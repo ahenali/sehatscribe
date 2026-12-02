@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
-  Image as ImageIcon,
   Loader2,
   ShieldAlert,
   Trash2,
@@ -69,8 +68,7 @@ export function ScanRxView({
   onToast: (msg: string) => void;
 }) {
   const { activeMeds, ageGender, addScannedPrescription } = useSehat();
-  const cameraInputRef = useRef<HTMLInputElement>(null);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -220,29 +218,20 @@ export function ScanRxView({
           </p>
         </div>
 
-        {/* Dedicated Camera & Gallery Inputs */}
+        {/* Single input without `capture` so mobile OS offers both Camera & Gallery */}
         <input
-          ref={cameraInputRef}
+          ref={fileInputRef}
           type="file"
           accept="image/*"
-          capture="environment"
-          onChange={handleFileChange}
-          className="hidden"
-        />
-        <input
-          ref={galleryInputRef}
-          type="file"
-          accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
           onChange={handleFileChange}
           className="hidden"
         />
 
-        {/* Tap dropzone opens Gallery / File Picker directly */}
         <button
           type="button"
-          onClick={() => galleryInputRef.current?.click()}
+          onClick={() => fileInputRef.current?.click()}
           disabled={loading}
-          className="w-full rounded-2xl border border-dashed border-[#C4D4D0] dark:border-[#3B574F] hover:border-[#0B7A6F] dark:hover:border-[#8DE0CF] bg-[#F5F8F7] dark:bg-[#263832] hover:bg-[#E6F6F3]/60 dark:hover:bg-[#30483F] p-5 flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
+          className="w-full rounded-2xl border border-dashed border-[#C4D4D0] dark:border-[#3B574F] hover:border-[#0B7A6F] dark:hover:border-[#8DE0CF] bg-[#F5F8F7] dark:bg-[#263832] hover:bg-[#E6F6F3]/60 dark:hover:bg-[#30483F] p-6 flex flex-col items-center justify-center gap-2.5 transition-all active:scale-[0.99] cursor-pointer"
         >
           {previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -253,12 +242,12 @@ export function ScanRxView({
             />
           ) : (
             <>
-              <div className="w-11 h-11 rounded-2xl bg-[#E6F6F3] dark:bg-[#0B7F73]/30 flex items-center justify-center text-[#0B7A6F] dark:text-[#8DE0CF]">
-                <ImageIcon className="w-5 h-5" />
+              <div className="w-12 h-12 rounded-2xl bg-[#E6F6F3] dark:bg-[#0B7F73]/30 flex items-center justify-center text-[#0B7A6F] dark:text-[#8DE0CF]">
+                <Camera className="w-5 h-5" />
               </div>
               <div className="text-center">
                 <p className="text-[13.5px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-                  Tap to Select Photo from Gallery
+                  Take Photo or Choose from Gallery
                 </p>
                 <p className="text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
                   Handwritten parchi or pharmacy receipt
@@ -267,28 +256,6 @@ export function ScanRxView({
             </>
           )}
         </button>
-
-        {/* Explicit Camera & Gallery Action Buttons */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => cameraInputRef.current?.click()}
-            className="h-11 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] disabled:opacity-50 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
-          >
-            <Camera className="w-4 h-4 shrink-0" />
-            <span>Take Photo</span>
-          </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => galleryInputRef.current?.click()}
-            className="h-11 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] disabled:opacity-50 text-[#12312B] dark:text-[#F3F8F5] text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
-          >
-            <ImageIcon className="w-4 h-4 text-[#0B7A6F] dark:text-[#8DE0CF] shrink-0" />
-            <span>From Gallery</span>
-          </button>
-        </div>
 
         {/* Quick-test samples */}
         <div className="grid grid-cols-2 gap-2">
