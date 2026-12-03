@@ -3,7 +3,7 @@
 SehatScribe is a mobile-first web app and PWA for decoding handwritten prescriptions in Pakistan into clear daily medicine schedules. It includes an AI prescription scanner, times of day and meal-anchored schedules, Urdu voice playback, drug-interaction checks, and background push reminders.
 
 <p align="center">
-  <img src="docs/demo.jpg" alt="SehatScribe app demo: schedule, medicines, prescription scanner, and symptoms" width="240" /><br />
+  <img src="docs/demo.gif" alt="SehatScribe app demo: schedule, medicines, prescription scanner, and symptoms" width="240" /><br />
 </p>
 
 ## Features
