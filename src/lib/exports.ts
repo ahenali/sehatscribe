@@ -281,6 +281,9 @@ const URDU_BRAND_PRONUNCIATION: Record<string, string> = {
   plus: "پلس",
   forte: "فورٹ",
   extra: "ایکسٹرا",
+  unit: "یونٹ",
+  units: "یونٹ",
+  iu: "یونٹ",
   standard: "",
 };
 
@@ -472,11 +475,17 @@ function cleanDosageForUrdu(dosageText: string): string {
 
 function cleanTextForSpeech(text: string): string {
   const withUnits = text
+    .replace(
+      /(\d+(?:\.\d+)?)\s*(?:mg|milligrams?)\s*\/\s*(\d+(?:\.\d+)?)\s*(?:mg|milligrams?)/gi,
+      "$1 بٹا $2 ایم جی"
+    )
     .replace(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*(?:mg|milligrams?)/gi, "$1 بٹا $2 ایم جی")
     .replace(/(\d+(?:\.\d+)?)\s*(?:mg|milligrams?)/gi, "$1 ایم جی")
     .replace(/(\d+(?:\.\d+)?)\s*(?:mcg|micrograms?)/gi, "$1 ایم سی جی")
     .replace(/(\d+(?:\.\d+)?)\s*(?:ml|milliliters?)/gi, "$1 ایم ایل")
-    .replace(/IU\/mL/gi, "یونٹس")
+    .replace(/IU\/mL/gi, "یونٹ")
+    .replace(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/g, "$1 بٹا $2")
+    .replace(/\//g, "، ")
     .replace(/·/g, "، ");
 
   // Transliterate Latin medicine names/words to Urdu script so ur-PK-UzmaNeural
