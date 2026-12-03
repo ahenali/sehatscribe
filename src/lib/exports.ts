@@ -230,25 +230,262 @@ function formatTimeForUrduSpeech(hhmm: string): string {
   return `${h12} بج کر ${m} منٹ پر`;
 }
 
+const URDU_BRAND_PRONUNCIATION: Record<string, string> = {
+  panadol: "پیناڈول",
+  brufen: "بروفین",
+  augmentin: "آگمنٹن",
+  risek: "رائزک",
+  covam: "کووم",
+  glucophage: "گلوکوفیج",
+  ascard: "اسکارڈ",
+  fefolvit: "فیفول وٹ",
+  jardiance: "جارڈینس",
+  nebivol: "نیبیول",
+  esso: "ایسو",
+  sitamet: "سیٹامیٹ",
+  centrum: "سینٹرم",
+  humulin: "ہیومولن",
+  calpol: "کیلپول",
+  flagyl: "فلیجل",
+  disprin: "ڈسپرین",
+  arinac: "ارینک",
+  concor: "کونکور",
+  lipitor: "لیپٹور",
+  crestor: "کریسٹر",
+  zestril: "زیسٹرل",
+  nexum: "نیکزم",
+  getryl: "گیٹرل",
+  amaryl: "امارل",
+  surbex: "سربیکس",
+  azomax: "ایزومیکس",
+  rigix: "ریجکس",
+  telfast: "ٹیلفاسٹ",
+  motilium: "موٹیلیم",
+  tablet: "گولی",
+  tablets: "گولیاں",
+  tab: "گولی",
+  tabs: "گولیاں",
+  capsule: "کیپسول",
+  capsules: "کیپسول",
+  cap: "کیپسول",
+  caps: "کیپسول",
+  syrup: "شربت",
+  syp: "شربت",
+  drops: "قطرے",
+  drop: "قطرہ",
+  inhaler: "انہیلر",
+  injection: "انجیکشن",
+  cream: "کریم",
+  gel: "جیل",
+  sachet: "ساشے",
+  plus: "پلس",
+  forte: "فورٹ",
+  extra: "ایکسٹرا",
+  standard: "",
+};
+
+const URDU_LETTER_NAMES: Record<string, string> = {
+  a: "اے",
+  b: "بی",
+  c: "سی",
+  d: "ڈی",
+  e: "ای",
+  f: "ایف",
+  g: "جی",
+  h: "ایچ",
+  i: "آئی",
+  j: "جے",
+  k: "کے",
+  l: "ایل",
+  m: "ایم",
+  n: "این",
+  o: "او",
+  p: "پی",
+  q: "کیو",
+  r: "آر",
+  s: "ایس",
+  t: "ٹی",
+  u: "یو",
+  v: "وی",
+  w: "ڈبلیو",
+  x: "ایکس",
+  y: "وائی",
+  z: "زی",
+};
+
+function transliterateLatinWordToUrdu(rawWord: string): string {
+  const lower = rawWord.toLowerCase();
+  if (lower in URDU_BRAND_PRONUNCIATION) {
+    return URDU_BRAND_PRONUNCIATION[lower];
+  }
+
+  // Short all-caps acronyms like CF, DS, SR, XR, HCT
+  if (/^[A-Z]{2,3}$/.test(rawWord)) {
+    return rawWord
+      .toLowerCase()
+      .split("")
+      .map((ch) => URDU_LETTER_NAMES[ch] || ch)
+      .join(" ");
+  }
+
+  // Collapse repeated consonants (e.g. ll -> l, tt -> t)
+  const w = lower.replace(/([bcdfghjklmnpqrstvwxyz])\1+/g, "$1");
+  let out = "";
+  let i = 0;
+
+  while (i < w.length) {
+    const rest = w.slice(i);
+
+    if (rest.startsWith("tion")) {
+      out += "شن";
+      i += 4;
+      continue;
+    }
+    if (rest.startsWith("sion")) {
+      out += "ژن";
+      i += 4;
+      continue;
+    }
+    if (rest.startsWith("ph")) {
+      out += "ف";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("sh")) {
+      out += "ش";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("ch")) {
+      out += "چ";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("th")) {
+      out += "تھ";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("kh")) {
+      out += "خ";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("gh")) {
+      out += "غ";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("ck")) {
+      out += "ک";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("qu")) {
+      out += "کو";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("oo") || rest.startsWith("ou")) {
+      out += i === 0 ? "او" : "و";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("ee") || rest.startsWith("ea")) {
+      out += i === 0 ? "ای" : "ی";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("ai") || rest.startsWith("ay")) {
+      out += i === 0 ? "اے" : "ے";
+      i += 2;
+      continue;
+    }
+    if (rest.startsWith("au") || rest.startsWith("aw")) {
+      out += "او";
+      i += 2;
+      continue;
+    }
+
+    const ch = w[i];
+    const next = w[i + 1] || "";
+
+    if (ch === "c") {
+      out += "eiy".includes(next) ? "س" : "ک";
+    } else if (ch === "g") {
+      out += "eiy".includes(next) ? "ج" : "گ";
+    } else if (ch === "a") {
+      out += i === 0 ? "ا" : i === w.length - 1 ? "ا" : "ا";
+    } else if (ch === "e") {
+      if (i === 0) out += "اے";
+      else if (i === w.length - 1) out += ""; // silent trailing e
+      else out += "ی";
+    } else if (ch === "i") {
+      out += i === 0 ? "ا" : "ی";
+    } else if (ch === "o") {
+      out += i === 0 ? "او" : "و";
+    } else if (ch === "u") {
+      out += i === 0 ? "یو" : "و";
+    } else {
+      const map: Record<string, string> = {
+        b: "ب",
+        d: "ڈ",
+        f: "ف",
+        h: "ہ",
+        j: "ج",
+        k: "ک",
+        l: "ل",
+        m: "م",
+        n: "ن",
+        p: "پ",
+        q: "ک",
+        r: "ر",
+        s: "س",
+        t: "ٹ",
+        v: "و",
+        w: "و",
+        x: i === 0 ? "ز" : "کس",
+        y: i === 0 ? "ی" : "ی",
+        z: "ز",
+      };
+      out += map[ch] || ch;
+    }
+    i += 1;
+  }
+
+  return out;
+}
+
 function cleanDosageForUrdu(dosageText: string): string {
   return dosageText
-    .replace(/\b1\s*tablets?\b/gi, "ایک گولی")
-    .replace(/\b2\s*tablets?\b/gi, "دو گولیاں")
-    .replace(/\b1\s*capsules?\b/gi, "ایک کیپسول")
-    .replace(/\btablet\b/gi, "گولی")
-    .replace(/\bcapsule\b/gi, "کیپسول");
+    .replace(/\b(?:1\/2|half)\s*(?:tablets?|tabs?)\b/gi, "آدھی گولی")
+    .replace(/\b1\s*(?:tablets?|tabs?)\b/gi, "ایک گولی")
+    .replace(/\b2\s*(?:tablets?|tabs?)\b/gi, "دو گولیاں")
+    .replace(/\b1\s*(?:capsules?|caps?)\b/gi, "ایک کیپسول")
+    .replace(/\b2\s*(?:capsules?|caps?)\b/gi, "دو کیپسول")
+    .replace(/\b(?:tablets?|tabs?)\b/gi, "گولی")
+    .replace(/\b(?:capsules?|caps?)\b/gi, "کیپسول")
+    .replace(/\b(\d+)\s*(?:tsp|teaspoons?)\b/gi, "$1 چمچ")
+    .replace(/\b(\d+)\s*(?:puffs?)\b/gi, "$1 پف")
+    .replace(/\b(\d+)\s*(?:drops?)\b/gi, "$1 قطرے");
 }
 
 function cleanTextForSpeech(text: string): string {
-  return text
+  const withUnits = text
     .replace(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*(?:mg|milligrams?)/gi, "$1 بٹا $2 ایم جی")
     .replace(/(\d+(?:\.\d+)?)\s*(?:mg|milligrams?)/gi, "$1 ایم جی")
     .replace(/(\d+(?:\.\d+)?)\s*(?:mcg|micrograms?)/gi, "$1 ایم سی جی")
     .replace(/(\d+(?:\.\d+)?)\s*(?:ml|milliliters?)/gi, "$1 ایم ایل")
     .replace(/IU\/mL/gi, "یونٹس")
-    .replace(/·/g, "، ")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/·/g, "، ");
+
+  // Transliterate Latin medicine names/words to Urdu script so ur-PK-UzmaNeural
+  // never skips or drops manually-added English medicine names.
+  const withUrduBrands = withUnits.replace(/[A-Za-z]+/g, (word) =>
+    transliterateLatinWordToUrdu(word)
+  );
+
+  return withUrduBrands.replace(/\s+/g, " ").trim();
 }
 
 export function buildSingleMedSpeechText(med: DecodedMedication): string {
