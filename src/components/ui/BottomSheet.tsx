@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useId } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
@@ -16,11 +16,14 @@ export function BottomSheet({
   children: React.ReactNode;
 }) {
   const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    panelRef.current?.focus();
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -29,6 +32,7 @@ export function BottomSheet({
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
+      previouslyFocused?.focus?.();
     };
   }, [open, onClose]);
 
@@ -43,28 +47,34 @@ export function BottomSheet({
     >
       <div
         onClick={onClose}
-        className="absolute inset-0 bg-black/45 backdrop-blur-[2px] animate-fade-in"
+        className="animate-fade-in absolute inset-0 bg-black/40"
       />
-      <div className="relative w-full max-w-[430px] bg-white dark:bg-[#1B2A25] rounded-t-[24px] px-5 pt-3 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.22)] border-t border-black/[0.05] dark:border-white/[0.12] animate-slide-up max-h-[85dvh] overflow-y-auto transition-colors duration-300">
-        <div className="w-10 h-1 rounded-full bg-[#D1DDD9] dark:bg-[#2A4741] mx-auto mb-3.5" />
-        {title && (
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <h3
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="animate-sheet-up relative max-h-[88dvh] w-full max-w-[430px] overflow-y-auto rounded-t-[28px] bg-surface px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 text-ink outline-none"
+      >
+        <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-line-strong" />
+        <div className="mb-5 flex items-center justify-between gap-3">
+          {title ? (
+            <h2
               id={titleId}
-              className="text-[16px] font-bold tracking-tight text-[#12312B] dark:text-[#F3F8F5] truncate"
+              className="truncate font-display text-[22px] font-semibold tracking-[-0.02em]"
             >
               {title}
-            </h3>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="w-10 h-10 -mr-1.5 rounded-full bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] flex items-center justify-center text-[#52736D] dark:text-[#8DE0CF] transition-colors cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+            </h2>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-sunken"
+          >
+            <X className="size-5" />
+          </button>
+        </div>
         {children}
       </div>
     </div>,

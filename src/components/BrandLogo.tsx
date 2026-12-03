@@ -1,11 +1,8 @@
-"use client";
-
 import Image from "next/image";
-import { useTheme } from "@/context/ThemeContext";
 
+// The wordmark is live text (not the baked SVG) so it uses the app's display
+// font and follows light/dark mode without swapping image files.
 export function BrandLogo({ compact = false }: { compact?: boolean }) {
-  const { theme } = useTheme();
-
   if (compact) {
     return (
       <Image
@@ -13,22 +10,25 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
         width={32}
         height={32}
         alt="SehatScribe"
-        loading="eager"
-        className="shrink-0 rounded-[10px] shadow-xs"
+        priority
+        className="shrink-0"
       />
     );
   }
 
   return (
-    <div className="select-none shrink-0">
+    <div className="flex shrink-0 select-none items-center gap-2.5">
       <Image
-        src={`/brand/sehatscribe-logo-${theme}.svg`}
-        width={170}
-        height={34}
-        alt="SehatScribe"
-        loading="eager"
-        className="w-[136px] min-[390px]:w-[154px] h-auto shrink-0"
+        src="/brand/sehatscribe-mark.svg"
+        width={30}
+        height={30}
+        alt=""
+        priority
+        className="shrink-0"
       />
+      <span className="font-display text-[20px] font-semibold tracking-[-0.025em] text-ink">
+        SehatScribe
+      </span>
     </div>
   );
 }

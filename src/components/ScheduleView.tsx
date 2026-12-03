@@ -2,19 +2,19 @@
 
 import React, { useEffect, useState } from "react";
 import {
-  AlertTriangle,
   Bell,
   BellRing,
+  CalendarDays,
   CalendarPlus,
   Check,
   ChevronRight,
+  Moon,
   Share2,
   Square,
-  Volume2,
-  Sunrise,
   Sun,
+  Sunrise,
   Sunset,
-  Moon,
+  Volume2,
 } from "lucide-react";
 import { useSehat } from "@/context/SehatContext";
 import {
@@ -26,6 +26,7 @@ import {
   stopSpeech,
 } from "@/lib/exports";
 import {
+  DEFAULT_SLOT_TIMES,
   buildDoseNotificationPayload,
   ensureNotificationPermission,
   formatTime24To12,
@@ -34,6 +35,10 @@ import {
 } from "@/lib/notifications";
 import { DecodedMedication, TimeAnchor } from "@/types/sehat";
 import { BottomSheet } from "@/components/ui/BottomSheet";
+import { Button, Notice, Switch, Tag, cx, lcFirst } from "@/components/ui/kit";
+
+type TabTarget = "schedule" | "meds" | "scan" | "intake";
+type SlotState = "done" | "overdue" | "due" | "next" | "later";
 
 const ANCHOR_ORDER: TimeAnchor[] = [
   "fajr_breakfast",
@@ -42,29 +47,35 @@ const ANCHOR_ORDER: TimeAnchor[] = [
   "isha_bedtime",
 ];
 
-const FILTER_TABS: { key: "all" | TimeAnchor; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "fajr_breakfast", label: "Subah" },
-  { key: "zuhr_lunch", label: "Dopahar" },
-  { key: "maghrib_dinner", label: "Shaam" },
-  { key: "isha_bedtime", label: "Raat" },
-];
+const ANCHOR_ICON: Record<TimeAnchor, React.ComponentType<{ className?: string }>> = {
+  fajr_breakfast: Sunrise,
+  zuhr_lunch: Sun,
+  maghrib_dinner: Sunset,
+  isha_bedtime: Moon,
+};
 
-function AnchorIcon({ anchor }: { anchor: TimeAnchor }) {
-  const cls = "w-3.5 h-3.5 text-[#0B7A6F] dark:text-[#8DE0CF]";
-  switch (anchor) {
-    case "fajr_breakfast":
-      return <Sunrise className={cls} />;
-    case "zuhr_lunch":
-      return <Sun className={cls} />;
-    case "maghrib_dinner":
-      return <Sunset className={cls} />;
-    case "isha_bedtime":
-      return <Moon className={cls} />;
-  }
+function toMinutes(hhmm: string) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return Number.isNaN(h) || Number.isNaN(m) ? 0 : h * 60 + m;
 }
 
-export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
+function splitLabel(urduLabel: string) {
+  const [first, ...rest] = urduLabel.split(" · ");
+  return { part: first, meal: rest.join(" ") };
+}
+
+function splitTime12(hhmm: string) {
+  const [time, period] = formatTime24To12(hhmm).split(" ");
+  return { time, period: period ?? "" };
+}
+
+export function ScheduleView({
+  onToast,
+  onNavigate,
+}: {
+  onToast: (msg: string) => void;
+  onNavigate: (tab: TabTarget) => void;
+}) {
   const {
     patientName,
     activeMeds,
@@ -79,8 +90,9 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
     setSlotTime,
   } = useSehat();
 
+  const [now, setNow] = useState<Date | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [filter, setFilter] = useState<"all" | TimeAnchor>("all");
+  const speakFallbackTimerRef = React.useRef<number | null>(null);
   const [selectedMed, setSelectedMed] = useState<DecodedMedication | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [permissionState, setPermissionState] = useState<NotificationPermission>(() =>
@@ -89,23 +101,42 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
       : "default"
   );
 
+  // Clock for "due now / overdue" states. Starts null so server and client
+  // render the same markup, then ticks once a minute.
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const first = window.setTimeout(tick, 0);
+    const id = window.setInterval(tick, 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (speakFallbackTimerRef.current) window.clearTimeout(speakFallbackTimerRef.current);
+      stopSpeech();
+    };
+  }, []);
+
   const handleToggleReminders = async () => {
     if (notificationsEnabled) {
       setNotificationsEnabled(false);
-      onToast("Dose notifications paused");
+      onToast("Reminders paused");
       return;
     }
     if (!isNotificationSupported()) {
-      onToast("Browser notifications not supported on this device — use Calendar (.ics)");
+      onToast("This browser can't show reminders. Use Calendar export instead.");
       return;
     }
     const perm = await ensureNotificationPermission();
     setPermissionState(perm);
     if (perm === "granted") {
       setNotificationsEnabled(true);
-      onToast("Mobile dose reminders enabled");
+      onToast("Reminders turned on");
     } else {
-      onToast("Notification permission blocked — enable in browser settings");
+      onToast("Notifications are blocked in browser settings");
     }
   };
 
@@ -135,476 +166,529 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
       body: payload.body,
       tag: `sehatscribe-test-${Date.now()}`,
     });
-    onToast(ok ? "Test notification sent" : "Could not display notification");
+    onToast(ok ? "Test reminder sent" : "Could not show the reminder");
   };
 
-  useEffect(() => {
-    return () => stopSpeech();
-  }, []);
-
-  const totalDoses = activeMeds.reduce((acc, m) => acc + m.slots.length, 0);
-  const completedDoses = activeMeds.reduce(
-    (acc, m) =>
-      acc + m.slots.filter((s) => Boolean(takenToday[`${m.id}-${s}`])).length,
-    0
-  );
-  const progress = totalDoses > 0 ? completedDoses / totalDoses : 0;
-  const radius = 22;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - progress);
-
   const handleSpeak = (text: string) => {
+    if (speakFallbackTimerRef.current) {
+      window.clearTimeout(speakFallbackTimerRef.current);
+      speakFallbackTimerRef.current = null;
+    }
     if (isSpeaking) {
       stopSpeech();
       setIsSpeaking(false);
       return;
     }
+    setIsSpeaking(true);
     const { supported } = speakUrduOrEnglish(text, {
-      onDone: () => setIsSpeaking(false),
+      onDone: () => {
+        if (speakFallbackTimerRef.current) {
+          window.clearTimeout(speakFallbackTimerRef.current);
+          speakFallbackTimerRef.current = null;
+        }
+        setIsSpeaking(false);
+      },
     });
-    if (supported) {
-      setIsSpeaking(true);
-    } else {
-      onToast("Voice playback is not supported in this browser");
+    if (!supported) {
+      setIsSpeaking(false);
+      onToast("Audio isn't supported in this browser");
+      return;
     }
+    speakFallbackTimerRef.current = window.setTimeout(() => {
+      setIsSpeaking(false);
+      speakFallbackTimerRef.current = null;
+    }, Math.min(18000, Math.max(4000, text.length * 95)));
   };
 
-  const visibleAnchors =
-    filter === "all" ? ANCHOR_ORDER : ANCHOR_ORDER.filter((a) => a === filter);
+  /* ----------------------------- Derived ----------------------------- */
 
-  const hasVisibleDoses = visibleAnchors.some((anchor) =>
-    activeMeds.some((m) => m.slots.includes(anchor))
+  const totalDoses = activeMeds.reduce((acc, m) => acc + m.slots.length, 0);
+  const completedDoses = activeMeds.reduce(
+    (acc, m) => acc + m.slots.filter((s) => Boolean(takenToday[`${m.id}-${s}`])).length,
+    0
   );
+  const progress = totalDoses > 0 ? completedDoses / totalDoses : 0;
+  const allDone = totalDoses > 0 && completedDoses === totalDoses;
+
+  const nowMin = now ? now.getHours() * 60 + now.getMinutes() : null;
+
+  const rawSlots = ANCHOR_ORDER.map((anchor) => {
+    const meds = activeMeds.filter((m) => m.slots.includes(anchor));
+    const pending = meds.filter((m) => !takenToday[`${m.id}-${anchor}`]);
+    const minutes = toMinutes(slotTimes[anchor] || DEFAULT_SLOT_TIMES[anchor]);
+    return { anchor, meds, pending, minutes };
+  }).filter((s) => s.meds.length > 0);
+
+  const nextSlot =
+    nowMin === null
+      ? undefined
+      : rawSlots.find((s) => s.pending.length > 0 && nowMin <= s.minutes + 60);
+
+  const slots = rawSlots.map((s) => {
+    let state: SlotState = "later";
+    if (s.pending.length === 0) state = "done";
+    else if (nowMin !== null && nowMin > s.minutes + 60) state = "overdue";
+    else if (nextSlot?.anchor === s.anchor) {
+      state = nowMin !== null && nowMin >= s.minutes - 30 ? "due" : "next";
+    }
+    return { ...s, state };
+  });
+
+  const dateLabel = now
+    ? now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })
+    : "";
+
+  let followUpLabel = "";
+  if (now && followUpDate) {
+    const d = new Date(`${followUpDate}T00:00:00`);
+    if (!Number.isNaN(d.getTime())) {
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const days = Math.round((d.getTime() - startOfToday.getTime()) / 86_400_000);
+      const when = d.toLocaleDateString("en-GB", {
+        weekday: "short",
+        day: "numeric",
+        month: "long",
+      });
+      const rel =
+        days === 0
+          ? "today"
+          : days === 1
+          ? "tomorrow"
+          : days > 1
+          ? `in ${days} days`
+          : "";
+      followUpLabel = rel ? `${when}, ${rel}` : when;
+    }
+  }
+
+  const nextMeta = nextSlot ? splitLabel(TIME_ANCHOR_META[nextSlot.anchor].urduLabel) : null;
+
+  /* ----------------------------- Render ------------------------------ */
 
   return (
-    <div className="space-y-5 pb-4 animate-fade-in">
-      {/* Hero Progress Card */}
-      <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(18,49,43,0.05)] border border-black/[0.05] dark:border-white/[0.11] space-y-4 transition-colors duration-300">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
-              <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
-                <circle
-                  cx="28"
-                  cy="28"
-                  r={radius}
-                  fill="none"
-                  className="stroke-[#E6EFECE0] dark:stroke-[#30483F]"
-                  strokeWidth="5"
-                />
-                <circle
-                  cx="28"
-                  cy="28"
-                  r={radius}
-                  fill="none"
-                  className="stroke-[#0B7A6F] dark:stroke-[#8DE0CF] transition-all duration-500 ease-out"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={dashOffset}
-                />
-              </svg>
-              <span className="absolute font-mono text-[12px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-                {completedDoses}/{totalDoses}
-              </span>
-            </div>
+    <div>
+      <header className="pb-6 pt-3">
+        <p className="min-h-[21px] text-[15px] text-ink-soft">{dateLabel}</p>
+        <h1 className="mt-1 font-display text-[40px] font-semibold leading-none tracking-[-0.035em]">
+          Today
+        </h1>
+      </header>
 
-            <div className="min-w-0">
-              <h1 className="text-[17px] font-bold tracking-[-0.02em] text-[#12312B] dark:text-[#F3F8F5]">
-                Today&apos;s Doses
-              </h1>
-              <p className="text-[12.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5 truncate">
-                {completedDoses === totalDoses && totalDoses > 0
-                  ? "All doses completed for today"
-                  : followUpDate
-                  ? `Visit: ${followUpDate}`
-                  : "Tap a dose to mark it taken"}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setRemindersOpen(true)}
-            aria-label="Configure medicine reminders"
-            className={`h-10 px-2.5 rounded-xl flex items-center gap-1.5 text-[11.5px] font-semibold transition-all active:scale-95 cursor-pointer shrink-0 ${
-              notificationsEnabled
-                ? "bg-[#E6F6F3] dark:bg-[#0B7F73]/30 text-[#0B7A6F] dark:text-[#8DE0CF]"
-                : "bg-[#F0F5F3] dark:bg-[#263832] text-[#52736D] dark:text-[#B6C7C1]"
-            }`}
-          >
-            {notificationsEnabled ? (
-              <BellRing className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Bell className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>{notificationsEnabled ? "Alerts On" : "Alerts"}</span>
-          </button>
-        </div>
-
-        {/* Action Pills */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleSpeak(lastAudioSummary)}
-            className={`flex-1 h-11 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer ${
-              isSpeaking
-                ? "bg-[#12312B] dark:bg-[#8DE0CF] text-white dark:text-[#0B1513]"
-                : "bg-[#0B7A6F] text-white hover:bg-[#09655C]"
-            }`}
-          >
-            {isSpeaking ? (
-              <>
-                <Square className="w-3.5 h-3.5 fill-current" />
-                <span>Stop Audio</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-4 h-4" />
-                <span>Suno (Urdu)</span>
-              </>
-            )}
-          </button>
-
-          <a
-            href={buildWhatsAppShareUrl(patientName, activeMeds, followUpDate, slotTimes)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="h-11 px-3.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] text-[12.5px] font-semibold flex items-center gap-1.5 transition-all active:scale-[0.98]"
-          >
-            <Share2 className="w-3.5 h-3.5 text-[#0B7A6F] dark:text-[#8DE0CF]" />
-            <span>WhatsApp</span>
-          </a>
-
-          <button
-            type="button"
-            onClick={() => {
-              downloadScheduleIcs(patientName, activeMeds, followUpDate, slotTimes);
-              onToast("Calendar reminders (.ics) downloaded");
-            }}
-            aria-label="Export to Calendar"
-            className="h-11 w-11 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] flex items-center justify-center transition-all active:scale-[0.98] cursor-pointer shrink-0"
-          >
-            <CalendarPlus className="w-4 h-4 text-[#0B7A6F] dark:text-[#8DE0CF]" />
-          </button>
-        </div>
-      </div>
-
-      {/* Conflict Alert */}
-      {conflicts.length > 0 && (
-        <div className="bg-[#FEF2F2] dark:bg-[#3A1D20] border border-[#FECACA]/80 dark:border-[#A34850]/65 rounded-[18px] p-3.5 space-y-2">
-          <div className="flex items-center gap-2 text-[#B91C1C] dark:text-[#FFB6B6]">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <h3 className="text-[13px] font-bold">
-              {conflicts.length} Safety{" "}
-              {conflicts.length === 1 ? "Notice" : "Notices"}
-            </h3>
-          </div>
-          {conflicts.map((c) => (
-            <div
-              key={c.id}
-              className="bg-white/90 dark:bg-[#351D1F]/90 rounded-xl p-3 space-y-1"
-            >
-              <p className="text-[12.5px] font-semibold text-[#991B1B] dark:text-[#FFD6D6]">
-                {c.title}
-              </p>
-              <p className="text-[12px] text-[#7F1D1D] dark:text-[#FFB6B6]/90 leading-snug">
-                {c.description}
-              </p>
-              <p className="text-[11.5px] text-[#991B1B]/85 dark:text-[#FFD6D6]/75 pt-0.5">
-                {c.urduDescription}
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Time-of-Day Filter Bar (fits cleanly at 360px+) */}
-      <div className="grid grid-cols-5 gap-1.5">
-        {FILTER_TABS.map((t) => {
-          const active = filter === t.key;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setFilter(t.key)}
-              className={`h-8 px-1 rounded-full text-[11.5px] font-semibold whitespace-nowrap flex items-center justify-center transition-all cursor-pointer ${
-                active
-                  ? "bg-[#12312B] dark:bg-[#8DE0CF] text-white dark:text-[#0B1513]"
-                  : "bg-white dark:bg-[#1B2A25] text-[#52736D] dark:text-[#B6C7C1] border border-black/[0.06] dark:border-white/[0.11] hover:text-[#12312B] dark:hover:text-[#F3F8F5]"
-              }`}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Grouped Schedule Slots or Empty State */}
-      {!hasVisibleDoses ? (
-        <div className="bg-white dark:bg-[#1B2A25] rounded-[18px] border border-black/[0.05] dark:border-white/[0.11] p-6 text-center space-y-2">
-          <p className="text-[13.5px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-            {filter === "all"
-              ? "No medicines scheduled yet"
-              : `No doses scheduled for ${TIME_ANCHOR_META[filter].urduLabel}`}
+      {activeMeds.length === 0 ? (
+        <section className="rounded-2xl bg-surface px-6 py-10 text-center ring-1 ring-line">
+          <h2 className="font-display text-[22px] font-semibold tracking-[-0.02em]">
+            No medicines yet
+          </h2>
+          <p className="mx-auto mt-2 max-w-[28ch] text-[16px] text-ink-soft">
+            Scan a prescription or add a medicine to build today&apos;s schedule.
           </p>
-          <p className="text-[12px] text-[#52736D] dark:text-[#B6C7C1]">
-            {filter === "all"
-              ? "Use Scan Rx to add a prescription."
-              : "Switch back to All to view your other daily slots."}
-          </p>
-          {filter !== "all" && (
-            <button
-              type="button"
-              onClick={() => setFilter("all")}
-              className="mt-1 inline-flex items-center justify-center h-9 px-4 rounded-full bg-[#F0F5F3] dark:bg-[#263832] text-[#0B7A6F] dark:text-[#8DE0CF] text-[12px] font-semibold cursor-pointer"
-            >
-              Show all doses
-            </button>
-          )}
-        </div>
+          <div className="mt-6 grid gap-2.5">
+            <Button size="lg" onClick={() => onNavigate("scan")}>
+              Scan a prescription
+            </Button>
+            <Button variant="secondary" size="md" onClick={() => onNavigate("meds")}>
+              Add a medicine
+            </Button>
+          </div>
+        </section>
       ) : (
-        <div className="space-y-4">
-          {visibleAnchors.map((anchor) => {
-            const slotMeds = activeMeds.filter((m) => m.slots.includes(anchor));
-            if (slotMeds.length === 0) return null;
-            const meta = TIME_ANCHOR_META[anchor];
+        <>
+          {/* Progress */}
+          <section aria-label="Today's progress">
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-[17px] font-semibold">
+                {allDone
+                  ? "All doses taken"
+                  : `${completedDoses} of ${totalDoses} doses taken`}
+              </p>
+              {nextSlot && nextMeta && (
+                <p className="truncate text-[15px] text-ink-soft">
+                  Next: {nextMeta.part}, {formatTime24To12(slotTimes[nextSlot.anchor])}
+                </p>
+              )}
+            </div>
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={totalDoses}
+              aria-valuenow={completedDoses}
+              aria-label="Doses taken today"
+              className="mt-3 h-2.5 overflow-hidden rounded-full bg-sunken"
+            >
+              <div
+                className="h-full rounded-full bg-brand transition-[width] duration-500 ease-out"
+                style={{ width: `${progress * 100}%` }}
+              />
+            </div>
+          </section>
 
-            return (
-              <section key={anchor} className="space-y-2">
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                    <AnchorIcon anchor={anchor} />
-                    <span className="text-[13px] font-bold text-[#12312B] dark:text-[#F3F8F5]">
-                      {meta.urduLabel}
-                    </span>
+          {/* Actions */}
+          <section className="mt-6" aria-label="Actions">
+            <Button
+              size="lg"
+              className="w-full"
+              onClick={() => handleSpeak(lastAudioSummary)}
+            >
+              {isSpeaking ? (
+                <>
+                  <Square className="size-4 fill-current" />
+                  Stop audio
+                </>
+              ) : (
+                <>
+                  <Volume2 className="size-5" />
+                  Listen in Urdu
+                </>
+              )}
+            </Button>
+
+            <div className="mt-3 grid grid-cols-3 divide-x divide-line overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+              <button
+                type="button"
+                onClick={() => setRemindersOpen(true)}
+                className="flex flex-col items-center justify-center gap-1.5 px-1.5 py-3.5 text-[14px] font-medium whitespace-nowrap transition-colors hover:bg-sunken"
+              >
+                {notificationsEnabled ? (
+                  <BellRing className="size-5 text-brand-ink shrink-0" />
+                ) : (
+                  <Bell className="size-5 text-ink-soft shrink-0" />
+                )}
+                <span>{notificationsEnabled ? "Alerts on" : "Alerts"}</span>
+              </button>
+              <a
+                href={buildWhatsAppShareUrl(patientName, activeMeds, followUpDate, slotTimes)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex flex-col items-center gap-1.5 px-2 py-3.5 text-[14px] font-medium transition-colors hover:bg-sunken"
+              >
+                <Share2 className="size-5 text-ink-soft" />
+                WhatsApp
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadScheduleIcs(patientName, activeMeds, followUpDate, slotTimes);
+                  onToast("Calendar file downloaded");
+                }}
+                className="flex flex-col items-center gap-1.5 px-2 py-3.5 text-[14px] font-medium transition-colors hover:bg-sunken"
+              >
+                <CalendarPlus className="size-5 text-ink-soft" />
+                Calendar
+              </button>
+            </div>
+          </section>
+
+          {/* Safety notices */}
+          {conflicts.length > 0 && (
+            <section className="mt-6" aria-label="Safety notices">
+              <Notice
+                role="alert"
+                title={
+                  conflicts.length === 1
+                    ? "1 safety notice. Ask your doctor or pharmacist."
+                    : `${conflicts.length} safety notices. Ask your doctor or pharmacist.`
+                }
+              >
+                <ul className="mt-2 space-y-3">
+                  {conflicts.map((c) => (
+                    <li key={c.id} className="border-t border-current/15 pt-3">
+                      <p className="font-semibold">{c.title}</p>
+                      <p className="mt-0.5">{c.description}</p>
+                      <p className="mt-1 opacity-80">{c.urduDescription}</p>
+                    </li>
+                  ))}
+                </ul>
+              </Notice>
+            </section>
+          )}
+
+          {/* Day timeline */}
+          <ol className="mt-9">
+            {slots.map((slot, i) => {
+              const meta = TIME_ANCHOR_META[slot.anchor];
+              const { part, meal } = splitLabel(meta.urduLabel);
+              const Icon = ANCHOR_ICON[slot.anchor];
+              const { time, period } = splitTime12(
+                slotTimes[slot.anchor] || DEFAULT_SLOT_TIMES[slot.anchor]
+              );
+              const isLast = i === slots.length - 1;
+              const emphasised = slot.state === "due" || slot.state === "next";
+
+              return (
+                <li
+                  key={slot.anchor}
+                  className="grid grid-cols-[3.25rem_1.25rem_1fr] gap-x-2.5"
+                >
+                  <div className="pt-[3px] text-right">
+                    <p className="text-[17px] font-semibold leading-tight tabular-nums">
+                      {time}
+                    </p>
+                    <p className="text-[13px] leading-tight text-ink-soft">{period}</p>
                   </div>
-                  <span className="font-mono text-[11px] font-medium text-[#52736D] dark:text-[#B6C7C1]">
-                    {formatTime24To12(slotTimes[anchor] || "07:30")}
-                  </span>
-                </div>
 
-                <div className="bg-white dark:bg-[#1B2A25] rounded-[18px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_2px_rgba(18,49,43,0.03)] divide-y divide-[#EFF4F2] dark:divide-white/[0.10] overflow-hidden transition-colors duration-300">
-                  {slotMeds.map((med) => {
-                    const taken = Boolean(takenToday[`${med.id}-${anchor}`]);
-                    const meal = formatMealRelation(med.mealRelation);
+                  <div className="relative flex justify-center">
+                    <span
+                      className={cx(
+                        "relative z-10 mt-[7px] grid size-[14px] place-items-center rounded-full",
+                        slot.state === "done" && "bg-brand",
+                        slot.state === "overdue" && "bg-alert",
+                        emphasised && "bg-canvas ring-[3px] ring-brand",
+                        slot.state === "later" && "bg-canvas ring-2 ring-line-strong"
+                      )}
+                    >
+                      {slot.state === "done" && (
+                        <Check className="size-2.5 text-on-brand" strokeWidth={4} />
+                      )}
+                    </span>
+                    {!isLast && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-[-1.75rem] top-[21px] w-px bg-line-strong"
+                      />
+                    )}
+                  </div>
 
-                    return (
-                      <div
-                        key={`${med.id}-${anchor}`}
-                        className={`flex items-center gap-3 p-3.5 transition-colors ${
-                          taken
-                            ? "bg-[#F8FAF9] dark:bg-[#18241F]"
-                            : "bg-white dark:bg-[#1B2A25]"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            toggleDoseTaken(med.id, anchor);
-                            if (!taken) onToast(`${med.brandName} marked taken`);
-                          }}
-                          aria-label={`Mark ${med.brandName} taken`}
-                          className="w-10 h-10 -m-1.5 flex items-center justify-center shrink-0 cursor-pointer"
-                        >
-                          <span
-                            className={`w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all active:scale-90 ${
-                              taken
-                                ? "bg-[#0B7A6F] border-[#0B7A6F] text-white"
-                                : "border-[#C4D4D0] dark:border-[#657E75] hover:border-[#0B7A6F]"
-                            }`}
-                          >
-                            {taken && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setSelectedMed(med)}
-                          className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 py-0.5 cursor-pointer"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-baseline gap-1.5 min-w-0">
-                              <p
-                                className={`text-[14px] font-semibold truncate ${
-                                  taken
-                                    ? "line-through text-[#8FA8A2] dark:text-[#8FA69E]"
-                                    : "text-[#12312B] dark:text-[#F3F8F5]"
-                                }`}
-                              >
-                                {med.brandName}
-                              </p>
-                              <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] shrink-0">
-                                {med.strength}
-                              </span>
-                              {med.variantLabel && (
-                                <span
-                                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${
-                                    med.targetGroup === "women"
-                                      ? "bg-[#FCE7F3] dark:bg-[#4A1D33] text-[#9D174D] dark:text-[#F9A8D4]"
-                                      : med.targetGroup === "men"
-                                      ? "bg-[#E0F2FE] dark:bg-[#173347] text-[#0369A1] dark:text-[#7DD3FC]"
-                                      : "bg-[#FEF3C7] dark:bg-[#55360E] text-[#B45309] dark:text-[#F6CE78]"
-                                  }`}
-                                >
-                                  {med.variantLabel}
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[12px] text-[#52736D] dark:text-[#B6C7C1] truncate mt-0.5">
-                              {med.dosageText} · {meal.ur}
-                            </p>
-                          </div>
-
-                          <ChevronRight className="w-4 h-4 text-[#C4D4D0] dark:text-[#657E75] shrink-0" />
-                        </button>
+                  <section className="min-w-0 pb-9" aria-label={`${part} doses`}>
+                    <div className="flex min-h-[28px] items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Icon className="size-[18px] shrink-0 text-ink-soft" />
+                        <h2 className="font-display text-[20px] font-semibold leading-none tracking-[-0.02em]">
+                          {part}
+                        </h2>
+                        {meal && (
+                          <span className="truncate text-[15px] text-ink-soft">{meal}</span>
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+                      {slot.state === "due" && <Tag tone="brand">Due now</Tag>}
+                      {slot.state === "next" && <Tag tone="brand">Up next</Tag>}
+                      {slot.state === "overdue" && <Tag tone="alert">Overdue</Tag>}
+                      {slot.state === "done" && <Tag>Done</Tag>}
+                    </div>
+
+                    <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+                      {slot.meds.map((med) => {
+                        const taken = Boolean(takenToday[`${med.id}-${slot.anchor}`]);
+                        const meal = formatMealRelation(med.mealRelation);
+                        return (
+                          <div key={`${med.id}-${slot.anchor}`} className="flex items-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                toggleDoseTaken(med.id, slot.anchor);
+                                if (!taken) onToast(`${med.brandName} marked as taken`);
+                              }}
+                              aria-pressed={taken}
+                              aria-label={`${med.brandName}, ${taken ? "taken" : "not taken yet"}`}
+                              className="grid size-[60px] shrink-0 place-items-center"
+                            >
+                              <span
+                                className={cx(
+                                  "grid size-8 place-items-center rounded-full transition-colors duration-150",
+                                  taken
+                                    ? "bg-brand text-on-brand"
+                                    : "border-2 border-line-strong"
+                                )}
+                              >
+                                {taken && (
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    className="size-[18px]"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="3.2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path className="check-draw" d="M5 12.5l4.5 4.5L19 7.5" />
+                                  </svg>
+                                )}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedMed(med)}
+                              className="flex min-w-0 flex-1 items-center gap-2 py-3.5 pr-4 text-left"
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className="flex flex-wrap items-baseline gap-x-2">
+                                  <span
+                                    className={cx(
+                                      "text-[17px] font-semibold leading-snug transition-colors",
+                                      taken && "text-ink-soft"
+                                    )}
+                                  >
+                                    {med.brandName}
+                                  </span>
+                                  <span className="text-[15px] text-ink-soft tabular-nums">
+                                    {med.strength}
+                                  </span>
+                                </span>
+                                <span className="mt-0.5 block text-[15px] text-ink-soft">
+                                  {med.dosageText}, {lcFirst(meal.ur)}
+                                </span>
+                                {med.variantLabel && (
+                                  <span className="mt-1.5 block">
+                                    <Tag>{med.variantLabel}</Tag>
+                                  </span>
+                                )}
+                              </span>
+                              <ChevronRight
+                                className="size-5 shrink-0 text-ink-faint"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                </li>
+              );
+            })}
+          </ol>
+
+          {followUpLabel && (
+            <div className="mt-1 flex items-center gap-3 rounded-2xl bg-surface px-4 py-4 ring-1 ring-line">
+              <CalendarDays className="size-5 shrink-0 text-ink-soft" />
+              <div>
+                <p className="text-[14px] text-ink-soft">Next doctor visit</p>
+                <p className="text-[16px] font-semibold">{followUpLabel}</p>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
-      {/* Interactive Medicine Detail Sheet */}
+      {/* Medicine details */}
       <BottomSheet
         open={Boolean(selectedMed)}
         onClose={() => setSelectedMed(null)}
-        title={selectedMed ? `${selectedMed.brandName} ${selectedMed.strength}` : ""}
+        title={selectedMed ? selectedMed.brandName : ""}
       >
         {selectedMed && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2 text-[13px] text-[#52736D] dark:text-[#B6C7C1] pb-3 border-b border-[#EFF4F2] dark:border-white/[0.10]">
-              <span className="truncate">{selectedMed.genericName}</span>
-              <span className="font-mono font-semibold text-[#12312B] dark:text-[#F3F8F5] bg-[#F0F5F3] dark:bg-[#263832] px-2 py-0.5 rounded-md shrink-0">
-                {selectedMed.frequencyCode}
-              </span>
-            </div>
+          <div className="space-y-5">
+            <p className="-mt-3 text-[16px] text-ink-soft">
+              {selectedMed.genericName}, {selectedMed.strength}
+            </p>
 
-            <div className="bg-[#F5F8F7] dark:bg-[#263832] rounded-2xl p-3.5 space-y-1.5">
-              <p className="text-[11.5px] font-semibold text-[#0B7A6F] dark:text-[#8DE0CF]">
-                Urdu Instructions
-              </p>
-              <p className="text-[14px] text-[#12312B] dark:text-[#F3F8F5] leading-relaxed">
+            <div className="rounded-2xl bg-brand-tint p-4 text-brand-ink">
+              <p className="text-[14px] font-medium">How to take it</p>
+              <p className="mt-1 text-[19px] font-medium leading-snug text-ink">
                 {selectedMed.urduInstruction ||
                   formatMealRelation(selectedMed.mealRelation).ur}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 text-[12.5px]">
-              <div className="bg-[#F5F8F7] dark:bg-[#263832] rounded-xl p-3">
-                <span className="text-[#52736D] dark:text-[#B6C7C1] block text-[11px]">
-                  Meal Timing
-                </span>
-                <span className="font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-                  {formatMealRelation(selectedMed.mealRelation).en}
-                </span>
-              </div>
-              <div className="bg-[#F5F8F7] dark:bg-[#263832] rounded-xl p-3">
-                <span className="text-[#52736D] dark:text-[#B6C7C1] block text-[11px]">
-                  Duration
-                </span>
-                <span className="font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-                  {selectedMed.isOngoing
+            <dl className="divide-y divide-line rounded-2xl ring-1 ring-line">
+              {[
+                {
+                  label: "When",
+                  value: ANCHOR_ORDER.filter((a) => selectedMed.slots.includes(a))
+                    .map((a) => splitLabel(TIME_ANCHOR_META[a].urduLabel).part)
+                    .join(", "),
+                },
+                {
+                  label: "With food",
+                  value: `${formatMealRelation(selectedMed.mealRelation).en} (${lcFirst(
+                    formatMealRelation(selectedMed.mealRelation).ur
+                  )})`,
+                },
+                { label: "Dose", value: selectedMed.dosageText },
+                {
+                  label: "For how long",
+                  value: selectedMed.isOngoing
                     ? "Ongoing"
-                    : `${selectedMed.durationDays} days`}
-                </span>
-              </div>
-            </div>
+                    : `${selectedMed.durationDays} days`,
+                },
+                ...(selectedMed.prescribedBy
+                  ? [{ label: "Prescribed by", value: selectedMed.prescribedBy }]
+                  : []),
+              ].map((row) => (
+                <div
+                  key={row.label}
+                  className="flex items-baseline justify-between gap-4 px-4 py-3.5"
+                >
+                  <dt className="text-[15px] text-ink-soft">{row.label}</dt>
+                  <dd className="text-right text-[16px] font-medium">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
 
-            <button
-              type="button"
+            <Button
+              size="lg"
+              className="w-full"
               onClick={() =>
-                handleSpeak(
-                  `${selectedMed.brandName}. ${selectedMed.urduInstruction}`
-                )
+                handleSpeak(`${selectedMed.brandName}. ${selectedMed.urduInstruction}`)
               }
-              className="w-full h-11 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] text-white text-[13.5px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               {isSpeaking ? (
                 <>
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>Stop Audio</span>
+                  <Square className="size-4 fill-current" />
+                  Stop audio
                 </>
               ) : (
                 <>
-                  <Volume2 className="w-4 h-4" />
-                  <span>Listen in Urdu</span>
+                  <Volume2 className="size-5" />
+                  Listen in Urdu
                 </>
               )}
-            </button>
+            </Button>
           </div>
         )}
       </BottomSheet>
 
-      {/* Medicine Reminders & Notification Settings Sheet */}
+      {/* Reminders */}
       <BottomSheet
         open={remindersOpen}
         onClose={() => setRemindersOpen(false)}
-        title="Medicine Reminders"
+        title="Reminders"
       >
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3 bg-[#F5F8F7] dark:bg-[#263832] rounded-2xl p-3.5">
+        <div className="space-y-6">
+          <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-[13.5px] font-bold text-[#12312B] dark:text-[#F3F8F5]">
-                Mobile Push Alerts
-              </p>
-              <p className="text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
-                Includes medicine name, time &amp; meal timing
+              <p className="text-[17px] font-semibold">Dose reminders</p>
+              <p className="mt-0.5 text-[15px] text-ink-soft">
+                Shows the medicine name, time and food instructions.
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={notificationsEnabled}
-              onClick={() => void handleToggleReminders()}
-              className={`relative w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
-                notificationsEnabled
-                  ? "bg-[#0B7A6F]"
-                  : "bg-[#CBD5D1] dark:bg-[#3B574F]"
-              }`}
-            >
-              <span
-                className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                  notificationsEnabled ? "translate-x-5" : "translate-x-0"
-                }`}
-              />
-            </button>
+            <Switch
+              checked={notificationsEnabled}
+              onChange={() => void handleToggleReminders()}
+              label="Dose reminders"
+            />
           </div>
 
           {permissionState === "denied" && (
-            <p className="text-[12px] text-[#B91C1C] dark:text-[#FFB6B6] bg-[#FEF2F2] dark:bg-[#3A1D20] px-3 py-2 rounded-xl">
-              Notifications are blocked in your browser. Open site settings to allow notifications, or export Calendar (.ics) for phone alarms.
-            </p>
+            <Notice tone="caution">
+              Notifications are blocked in your browser. Allow them in site settings, or
+              export to your calendar for phone alarms.
+            </Notice>
           )}
 
-          {/* Custom Reminder Times per Slot */}
-          <div className="space-y-2">
-            <p className="text-[12px] font-semibold text-[#52736D] dark:text-[#B6C7C1]">
-              Daily Alert Times
-            </p>
-            <div className="space-y-2">
+          <div>
+            <p className="mb-2 text-[15px] font-medium text-ink-soft">Reminder times</p>
+            <div className="divide-y divide-line rounded-2xl ring-1 ring-line">
               {ANCHOR_ORDER.map((anchor) => {
                 const meta = TIME_ANCHOR_META[anchor];
+                const { part } = splitLabel(meta.urduLabel);
+                const Icon = ANCHOR_ICON[anchor];
                 return (
                   <div
                     key={anchor}
-                    className="flex items-center justify-between gap-3 bg-[#F5F8F7] dark:bg-[#263832] rounded-xl px-3.5 py-2.5"
+                    className="flex items-center justify-between gap-3 px-4 py-2.5"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <AnchorIcon anchor={anchor} />
-                      <span className="text-[13px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
-                        {meta.urduLabel}
-                      </span>
+                    <div className="flex items-center gap-2.5">
+                      <Icon className="size-[18px] text-ink-soft" />
+                      <span className="text-[16px] font-medium">{part}</span>
                     </div>
                     <input
                       type="time"
                       value={slotTimes[anchor]}
                       onChange={(e) => setSlotTime(anchor, e.target.value)}
-                      aria-label={`${meta.urduLabel} reminder time`}
-                      className="h-9 px-2.5 rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1B2A25] font-mono text-[12.5px] text-[#12312B] dark:text-[#F3F8F5]"
+                      aria-label={`${part} reminder time`}
+                      className="h-11 rounded-xl bg-sunken px-3 text-[16px] tabular-nums focus:outline-none focus:ring-2 focus:ring-brand/30"
                     />
                   </div>
                 );
@@ -612,31 +696,31 @@ export function ScheduleView({ onToast }: { onToast: (msg: string) => void }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
+          <div className="grid grid-cols-2 gap-3">
+            <Button
+              variant="secondary"
+              className="px-3 whitespace-nowrap"
               onClick={() => void handleSendTestNotification()}
-              className="h-11 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] text-white text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
             >
-              <BellRing className="w-4 h-4 shrink-0" />
-              <span>Test Alert Now</span>
-            </button>
-
-            <button
-              type="button"
+              <BellRing className="size-[18px] shrink-0" />
+              <span>Send a test</span>
+            </Button>
+            <Button
+              variant="secondary"
+              className="px-3 whitespace-nowrap"
               onClick={() => {
                 downloadScheduleIcs(patientName, activeMeds, followUpDate, slotTimes);
-                onToast("Calendar reminders (.ics) downloaded");
+                onToast("Calendar file downloaded");
               }}
-              className="h-11 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
             >
-              <CalendarPlus className="w-4 h-4 text-[#0B7A6F] dark:text-[#8DE0CF] shrink-0" />
-              <span>Export (.ics)</span>
-            </button>
+              <CalendarPlus className="size-[18px] shrink-0" />
+              <span>Save .ics</span>
+            </Button>
           </div>
 
-          <p className="text-[11px] text-[#52736D] dark:text-[#B6C7C1] leading-relaxed">
-            Tip: Install SehatScribe to your Home Screen for PWA notifications, or tap Export (.ics) for native lock-screen alarms even when the browser is closed.
+          <p className="text-[14px] leading-snug text-ink-soft">
+            For alarms that ring even when your browser is closed, add the schedule to
+            your phone&apos;s calendar.
           </p>
         </div>
       </BottomSheet>

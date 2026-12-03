@@ -1,25 +1,17 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import {
-  AlertOctagon,
-  ArrowUpRight,
-  Check,
-  Copy,
-  FileText,
-  Loader2,
-  Mic,
-  MicOff,
-} from "lucide-react";
+import { Check, Copy, LoaderCircle, Mic, Square } from "lucide-react";
 import { useSehat } from "@/context/SehatContext";
+import { Button, Notice, PageTitle, Segmented, Tag, cx } from "@/components/ui/kit";
 
 const SAMPLE_PROMPTS = [
   {
-    label: "Bukhar & Gala Kharab",
+    label: "Fever and sore throat",
     text: "3 din se bukhar hai aur gala kharab hai, khansi bhi aa rahi hai. Sugar aur BP ki dawai chal rahi hai.",
   },
   {
-    label: "Chest Pain (Red Flag)",
+    label: "Chest pain and breathlessness",
     text: "Subah se seene mein dard aur saans phool raha hai, chakkar bhi aa rahe hain.",
   },
 ];
@@ -72,7 +64,7 @@ export function IntakeView({ onToast }: { onToast: (msg: string) => void }) {
 
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setError("Voice input is not supported in this browser. Please type below.");
+      setError("Voice input isn't supported in this browser. Please type your symptoms instead.");
       return;
     }
 
@@ -119,7 +111,7 @@ export function IntakeView({ onToast }: { onToast: (msg: string) => void }) {
         throw new Error(data.error || "Failed to generate brief");
       }
       saveDoctorBrief(data.brief);
-      onToast("1-page Doctor Brief ready");
+      onToast("Doctor brief is ready");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -127,214 +119,224 @@ export function IntakeView({ onToast }: { onToast: (msg: string) => void }) {
     }
   };
 
-  const copyBrief = () => {
+  const copyBrief = async () => {
     if (!latestBrief) return;
-    const text = [
-      `SEHATSCRIBE 1-PAGE INTAKE BRIEF`,
+    const lines = [
+      `SEHATSCRIBE DOCTOR BRIEF`,
       `Patient: ${latestBrief.patientName} (${latestBrief.ageGender})`,
-      `Chief Complaint: ${latestBrief.chiefComplaint} (${latestBrief.duration})`,
+      `Chief complaint: ${latestBrief.chiefComplaint} (${latestBrief.duration})`,
       `Symptoms: ${latestBrief.symptoms.join(", ")}`,
-      `Active Meds: ${latestBrief.currentMedications.join(", ") || "None"}`,
+      `Current medicines: ${latestBrief.currentMedications.join(", ") || "None"}`,
       `Allergies: ${latestBrief.allergies}`,
-      `Summary: ${latestBrief.doctorSummary}`,
-    ].join("\n");
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    onToast("Doctor Brief copied");
-    setTimeout(() => setCopied(false), 2000);
+    ];
+    if (latestBrief.redFlags.length > 0) {
+      lines.push(`Red flags: ${latestBrief.redFlags.join(", ")}`);
+    }
+    lines.push(`Summary: ${latestBrief.doctorSummary}`);
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopied(true);
+      onToast("Doctor brief copied");
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      onToast("Couldn't copy. Please select the text instead.");
+    }
   };
 
-  return (
-    <div className="space-y-4 pb-4 animate-fade-in">
-      <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_3px_rgba(18,49,43,0.05)] p-4 space-y-3.5 transition-colors duration-300">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-[16px] font-bold tracking-[-0.02em] text-[#12312B] dark:text-[#F3F8F5]">
-              Clinic Pre-Screening
-            </h1>
-            <p className="text-[12.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
-              Speak or type symptoms in Urdu or English
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              setSpeechLang((prev) => (prev === "ur-PK" ? "en-US" : "ur-PK"))
-            }
-            aria-label="Toggle voice recognition language"
-            className="h-11 px-3 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[11.5px] font-mono font-semibold text-[#12312B] dark:text-[#8DE0CF] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-          >
-            {speechLang === "ur-PK" ? "UR-PK" : "EN-US"}
-          </button>
-        </div>
+  const briefRows: { label: string; value: React.ReactNode }[] = latestBrief
+    ? [
+        { label: "Chief complaint", value: latestBrief.chiefComplaint },
+        { label: "For how long", value: latestBrief.duration },
+        ...(latestBrief.symptoms.length > 0 &&
+        latestBrief.symptoms.join(", ").toLowerCase() !==
+          latestBrief.chiefComplaint.trim().toLowerCase()
+          ? [{ label: "Symptoms", value: latestBrief.symptoms.join(", ") }]
+          : []),
+        {
+          label: "Current medicines",
+          value: latestBrief.currentMedications.join(", ") || "None reported",
+        },
+        { label: "Allergies", value: latestBrief.allergies || "None reported" },
+      ]
+    : [];
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+  return (
+    <div>
+      <PageTitle
+        title="Describe your symptoms"
+        subtitle="Speak or type in Urdu, Roman Urdu or English. We'll prepare a one-page summary for your doctor."
+      />
+
+      <form onSubmit={handleSubmit}>
+        <div className="rounded-2xl bg-surface ring-1 ring-line transition-shadow focus-within:ring-2 focus-within:ring-brand">
+          <label htmlFor="symptoms-input" className="sr-only">
+            Your symptoms
+          </label>
           <textarea
-            rows={3}
+            id="symptoms-input"
+            rows={5}
             maxLength={2000}
             value={rawInput}
             onChange={(e) => setRawInput(e.target.value)}
-            placeholder="Apni takleef Urdu, Roman Urdu, ya English mein likhein..."
-            className="w-full p-3.5 rounded-2xl border border-black/[0.08] dark:border-white/[0.12] text-[13.5px] bg-[#F5F8F7] dark:bg-[#263832] text-[#12312B] dark:text-[#F3F8F5] placeholder:text-[#7D9B95] dark:placeholder:text-[#95ABA3] focus:bg-white dark:focus:bg-[#30483F] focus:outline-none focus:border-[#0B7A6F] resize-none transition-colors"
+            placeholder="For example: 3 din se bukhar hai aur gala kharab hai..."
+            className="block w-full resize-none rounded-t-2xl bg-transparent px-4 pb-2 pt-4 text-[17px] leading-relaxed text-ink placeholder:text-ink-faint focus:outline-none"
           />
+          <div className="flex items-center justify-between gap-3 px-3 pb-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <Segmented
+                label="Voice language"
+                value={speechLang}
+                onChange={setSpeechLang}
+                options={[
+                  { value: "ur-PK", label: "Urdu" },
+                  { value: "en-US", label: "English" },
+                ]}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={toggleVoice}
+              aria-label={isListening ? "Stop listening" : "Speak your symptoms"}
+              aria-pressed={isListening}
+              className={cx(
+                "grid size-12 shrink-0 place-items-center rounded-full transition-colors",
+                isListening
+                  ? "animate-listening bg-alert text-white"
+                  : "bg-brand-tint text-brand-ink hover:brightness-95"
+              )}
+            >
+              {isListening ? <Square className="size-4 fill-current" /> : <Mic className="size-5" />}
+            </button>
+          </div>
+        </div>
 
-          <div className="flex flex-wrap gap-1.5">
+        <p className="mt-2 min-h-[20px] text-[14px] text-ink-soft" aria-live="polite">
+          {isListening ? "Listening. Tap the square when you're done." : ""}
+        </p>
+
+        {error && (
+          <Notice role="alert" className="mb-4" title="Something went wrong">
+            {error}
+          </Notice>
+        )}
+
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          disabled={loading || !rawInput.trim()}
+        >
+          {loading ? (
+            <>
+              <LoaderCircle className="size-5 animate-spin" />
+              Preparing your brief
+            </>
+          ) : (
+            "Create doctor brief"
+          )}
+        </Button>
+
+        <div className="mt-6">
+          <p className="mb-2 text-[14px] font-medium text-ink-soft">Try an example</p>
+          <div className="flex flex-wrap gap-2">
             {SAMPLE_PROMPTS.map((s) => (
               <button
                 key={s.label}
                 type="button"
                 onClick={() => setRawInput(s.text)}
-                className="text-[11.5px] font-medium px-3 py-1.5 rounded-full bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#E2ECE8] transition-colors cursor-pointer"
+                className="h-10 rounded-full bg-sunken px-4 text-[15px] font-medium text-ink transition-colors hover:brightness-95 dark:hover:brightness-125"
               >
                 {s.label}
               </button>
             ))}
           </div>
+        </div>
+      </form>
 
-          {error && (
-            <p className="text-[12px] text-[#B91C1C] dark:text-[#FFB6B6] font-medium">
-              {error}
-            </p>
-          )}
-
-          <div className="flex items-center gap-2 pt-0.5">
-            <button
-              type="button"
-              onClick={toggleVoice}
-              className={`h-11 px-4 rounded-xl flex items-center gap-2 text-[13px] font-semibold transition-all active:scale-[0.98] cursor-pointer shrink-0 ${
-                isListening
-                  ? "bg-[#FEF2F2] dark:bg-[#492024] text-[#B91C1C] dark:text-[#FFB6B6] ring-2 ring-[#FECACA] dark:ring-[#A34850]"
-                  : "bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5]"
-              }`}
-            >
-              {isListening ? (
-                <>
-                  <MicOff className="w-4 h-4 animate-pulse" />
-                  <span>Listening...</span>
-                </>
-              ) : (
-                <>
-                  <Mic className="w-4 h-4 text-[#0B7A6F] dark:text-[#8DE0CF]" />
-                  <span>Speak</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="submit"
-              disabled={loading || !rawInput.trim()}
-              className="flex-1 min-w-0 h-11 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] disabled:opacity-45 text-white text-[13.5px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  <span className="truncate">Structuring...</span>
-                </>
-              ) : (
-                <>
-                  <span className="truncate">Generate Doctor Brief</span>
-                  <ArrowUpRight className="w-4 h-4 shrink-0" />
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-
-      {/* 1-Page Doctor Brief */}
       {latestBrief && (
-        <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_3px_rgba(18,49,43,0.05)] p-4 space-y-3.5 animate-slide-up transition-colors duration-300">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFF4F2] dark:border-white/[0.10]">
-            <div className="flex items-center gap-2 min-w-0">
-              <FileText className="w-4 h-4 text-[#0B7A6F] dark:text-[#8DE0CF] shrink-0" />
-              <div className="min-w-0">
-                <h2 className="text-[14.5px] font-bold text-[#12312B] dark:text-[#F3F8F5] truncate">
-                  1-Page Doctor Brief
-                </h2>
-                <p className="text-[10.5px] text-[#52736D] dark:text-[#B6C7C1]">
-                  {latestBrief.mode === "live"
-                    ? "AI draft · verify before use"
-                    : "Demo output · not from this intake"}
-                </p>
-              </div>
+        <article
+          className="mt-10 rounded-2xl bg-surface ring-1 ring-line"
+          aria-labelledby="brief-heading"
+        >
+          <div className="flex items-start justify-between gap-3 px-5 pb-4 pt-5">
+            <div className="min-w-0">
+              <h2
+                id="brief-heading"
+                className="font-display text-[24px] font-semibold leading-tight tracking-[-0.025em]"
+              >
+                Doctor brief
+              </h2>
+              <p className="mt-1 text-[15px] text-ink-soft">
+                {latestBrief.patientName}, {latestBrief.ageGender}
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={copyBrief}
-              className="flex items-center gap-1.5 text-[12px] font-semibold h-9 px-3 rounded-lg bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#F3F8F5] cursor-pointer transition-colors shrink-0"
-            >
+            <Button variant="secondary" size="sm" onClick={() => void copyBrief()}>
               {copied ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-[#0B7A6F] dark:text-[#8DE0CF]" />
-                  <span>Copied</span>
+                  <Check className="size-4 text-brand-ink" />
+                  Copied
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copy</span>
+                  <Copy className="size-4" />
+                  Copy
                 </>
               )}
-            </button>
+            </Button>
+          </div>
+
+          <div className="px-5 pb-4">
+            <Tag tone={latestBrief.mode === "live" ? "brand" : "neutral"}>
+              {latestBrief.mode === "live"
+                ? "AI draft. Please verify."
+                : "Sample, not from your input"}
+            </Tag>
           </div>
 
           {latestBrief.hasUrgentRedFlag && (
-            <div className="bg-[#FEF2F2] dark:bg-[#3A1D20] border border-[#FECACA] dark:border-[#A34850]/65 rounded-2xl p-3 flex items-start gap-2.5">
-              <AlertOctagon className="w-4 h-4 text-[#B91C1C] dark:text-[#FFB6B6] shrink-0 mt-0.5" />
-              <div>
-                <p className="text-[12.5px] font-bold text-[#991B1B] dark:text-[#FFD6D6]">
-                  Urgent Red Flag Reported
-                </p>
-                <p className="text-[12px] text-[#7F1D1D] dark:text-[#FFB6B6]/90">
-                  Seek immediate emergency care rather than waiting in queue.
-                </p>
-              </div>
+            <div className="px-5 pb-4">
+              <Notice role="alert" title="Possible emergency">
+                Go to the emergency room or call for help now instead of waiting in the
+                queue.
+                {latestBrief.redFlags.length > 0 && (
+                  <span className="mt-1 block font-semibold">
+                    {latestBrief.redFlags.join(", ")}
+                  </span>
+                )}
+              </Notice>
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2.5 text-[12.5px]">
-            <div className="bg-[#F5F8F7] dark:bg-[#263832] rounded-xl p-3">
-              <span className="text-[11px] text-[#52736D] dark:text-[#B6C7C1] block">
-                Chief Complaint
-              </span>
-              <span className="font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-                {latestBrief.chiefComplaint}
-              </span>
+          <dl className="border-t border-line">
+            {briefRows.map((row) => (
+              <div key={row.label} className="border-b border-line px-5 py-4">
+                <dt className="text-[14px] text-ink-soft">{row.label}</dt>
+                <dd className="mt-0.5 text-[17px] font-medium leading-snug">{row.value}</dd>
+              </div>
+            ))}
+            <div className="px-5 py-4">
+              <dt className="text-[14px] text-ink-soft">Summary for the doctor</dt>
+              <dd className="mt-1 text-[17px] leading-relaxed">{latestBrief.doctorSummary}</dd>
             </div>
-            <div className="bg-[#F5F8F7] dark:bg-[#263832] rounded-xl p-3">
-              <span className="text-[11px] text-[#52736D] dark:text-[#B6C7C1] block">
-                Duration
-              </span>
-              <span className="font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-                {latestBrief.duration}
-              </span>
-            </div>
-          </div>
-
-          <p className="text-[13.5px] text-[#1E3B35] dark:text-[#E2ECE8] leading-relaxed">
-            {latestBrief.doctorSummary}
-          </p>
+          </dl>
 
           {latestBrief.followUpQuestions.length > 0 && (
-            <div className="bg-[#F5F8F7] dark:bg-[#263832] rounded-2xl p-3 space-y-1.5">
-              <p className="text-[11.5px] font-semibold text-[#52736D] dark:text-[#B6C7C1]">
-                Suggested Doctor Checks
-              </p>
-              <ul className="space-y-1">
+            <div className="rounded-b-2xl bg-sunken px-5 py-5">
+              <h3 className="text-[17px] font-semibold">Questions the doctor may ask</h3>
+              <ul className="mt-3 space-y-2.5">
                 {latestBrief.followUpQuestions.map((q, i) => (
-                  <li
-                    key={i}
-                    className="text-[12.5px] text-[#284B44] dark:text-[#D7E7E1] flex gap-2"
-                  >
-                    <span className="text-[#0B7A6F] dark:text-[#8DE0CF] font-bold">
-                      ·
-                    </span>
+                  <li key={i} className="flex gap-3 text-[16px] leading-snug">
+                    <span
+                      aria-hidden="true"
+                      className="mt-[9px] size-1.5 shrink-0 rounded-full bg-brand"
+                    />
                     <span>{q}</span>
                   </li>
                 ))}
               </ul>
             </div>
           )}
-        </div>
+        </article>
       )}
     </div>
   );

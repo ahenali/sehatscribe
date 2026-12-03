@@ -1,19 +1,23 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+import { Atkinson_Hyperlegible_Next, Bricolage_Grotesque } from "next/font/google";
 import "./globals.css";
 import { SehatProvider } from "@/context/SehatContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 
-const plusJakarta = Plus_Jakarta_Sans({
-  variable: "--font-plus-jakarta",
+// Body: designed by the Braille Institute for maximum legibility, which suits
+// older patients and caregivers reading dosage instructions.
+const atkinson = Atkinson_Hyperlegible_Next({
+  variable: "--font-atkinson",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
+// Display: used sparingly for screen titles and the wordmark.
+const bricolage = Bricolage_Grotesque({
+  variable: "--font-bricolage",
   subsets: ["latin"],
-  weight: ["500", "600"],
+  axes: ["opsz"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -36,20 +40,30 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
-  themeColor: "#0B7F73",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f6f7f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c1210" },
+  ],
 };
+
+// Applies the saved theme before first paint so dark-mode users never see a
+// white flash on load.
+const themeScript = `(function(){try{var t=localStorage.getItem("sehatscribe_theme");var d=t?t==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;if(d)document.documentElement.classList.add("dark");}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${plusJakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${atkinson.variable} ${bricolage.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="min-h-full font-sans flex justify-center bg-[#E8EFED] dark:bg-[#0C1512] transition-colors duration-300">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
+      <body className="min-h-full flex justify-center bg-sunken font-sans text-ink">
         <ThemeProvider>
           <SehatProvider>
-            <div className="w-full max-w-[430px] min-h-dvh bg-[#F5F8F7] dark:bg-[#121D19] text-[#12312B] dark:text-[#F3F8F5] flex flex-col relative shadow-[0_0_50px_rgba(18,49,43,0.09)] dark:shadow-[0_0_50px_rgba(0,0,0,0.45)] transition-colors duration-300">
+            <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col bg-canvas sm:border-x sm:border-line">
               {children}
             </div>
           </SehatProvider>

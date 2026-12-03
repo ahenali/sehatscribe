@@ -1,20 +1,22 @@
 "use client";
 
 import React, { useState } from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  Pill,
-  Plus,
-  Search,
-  Trash2,
-} from "lucide-react";
+import { ChevronRight, Plus, Search, Trash2 } from "lucide-react";
 import { slotsToFrequencyCode, useSehat } from "@/context/SehatContext";
 import { PK_FORMULARY, matchFormularyBrand } from "@/data/pk-formulary";
 import { TIME_ANCHOR_META, formatMealRelation } from "@/lib/exports";
 import { DecodedMedication, MealRelation, TimeAnchor } from "@/types/sehat";
 import { BottomSheet } from "@/components/ui/BottomSheet";
+import {
+  Button,
+  ConfidenceStatus,
+  Field,
+  PageTitle,
+  Tag,
+  cx,
+  inputClass,
+  lcFirst,
+} from "@/components/ui/kit";
 
 const SLOT_OPTIONS: { key: TimeAnchor; short: string; time: string }[] = [
   { key: "fajr_breakfast", short: "Subah", time: "7:30 AM" },
@@ -30,6 +32,8 @@ const MEAL_OPTIONS: { key: MealRelation; label: string }[] = [
   { key: "anytime", label: "Anytime" },
 ];
 
+const SEARCH_THRESHOLD = 6;
+
 export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
   const {
     activeMeds,
@@ -40,11 +44,10 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
   } = useSehat();
   const [query, setQuery] = useState("");
 
-  // Modal state for both Add Medicine and Edit Schedule
   const [sheetMode, setSheetMode] = useState<"closed" | "add" | "edit">("closed");
   const [editingMed, setEditingMed] = useState<DecodedMedication | null>(null);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
 
-  // Form fields
   const [brandName, setBrandName] = useState("");
   const [strength, setStrength] = useState("");
   const [dosageText, setDosageText] = useState("1 tablet");
@@ -53,14 +56,22 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
   const [durationDays, setDurationDays] = useState(7);
   const [isOngoing, setIsOngoing] = useState(false);
 
-  const filtered = activeMeds.filter(
-    (m) =>
-      m.brandName.toLowerCase().includes(query.toLowerCase()) ||
-      m.genericName.toLowerCase().includes(query.toLowerCase())
-  );
+  const showSearch = activeMeds.length >= SEARCH_THRESHOLD;
+  const q = query.trim().toLowerCase();
+  const filtered =
+    showSearch && q
+      ? activeMeds.filter(
+          (m) =>
+            m.brandName.toLowerCase().includes(q) ||
+            m.genericName.toLowerCase().includes(q)
+        )
+      : activeMeds;
+
+  const needsConfirmation = activeMeds.filter((m) => m.confidence !== "high").length;
 
   const openAddSheet = () => {
     setEditingMed(null);
+    setConfirmingRemove(false);
     setBrandName("");
     setStrength("500mg");
     setDosageText("1 tablet");
@@ -73,6 +84,7 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
 
   const openEditSheet = (med: DecodedMedication) => {
     setEditingMed(med);
+    setConfirmingRemove(false);
     setBrandName(med.brandName);
     setStrength(med.strength);
     setDosageText(med.dosageText);
@@ -82,6 +94,8 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
     setIsOngoing(Boolean(med.isOngoing));
     setSheetMode("edit");
   };
+
+  const closeSheet = () => setSheetMode("closed");
 
   const toggleSlot = (slot: TimeAnchor) => {
     setSlots((prev) => {
@@ -110,7 +124,7 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
         isOngoing,
       });
       setSheetMode("closed");
-      onToast(`Updated ${editingMed.brandName} schedule`);
+      onToast(`${editingMed.brandName} schedule updated`);
       return;
     }
 
@@ -118,9 +132,7 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
     if (!trimmedName) return;
 
     const match = matchFormularyBrand(trimmedName);
-    const orderedSlots = SLOT_OPTIONS.map((o) => o.key).filter((k) =>
-      slots.includes(k)
-    );
+    const orderedSlots = SLOT_OPTIONS.map((o) => o.key).filter((k) => slots.includes(k));
     const mealUr = formatMealRelation(mealRelation).ur;
     const slotText = orderedSlots
       .map((s) => TIME_ANCHOR_META[s].urduLabel.split(" · ")[0])
@@ -150,171 +162,143 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
 
     addManualMedication(newMed);
     setSheetMode("closed");
-    onToast(`Added ${newMed.brandName} to schedule`);
+    onToast(`${newMed.brandName} added to your schedule`);
+  };
+
+  const handleRemove = () => {
+    if (!editingMed) return;
+    if (!confirmingRemove) {
+      setConfirmingRemove(true);
+      return;
+    }
+    removeMedication(editingMed.id);
+    setSheetMode("closed");
+    onToast(`${editingMed.brandName} removed`);
   };
 
   return (
-    <div className="space-y-4 pb-4 animate-fade-in">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div className="min-w-0">
-          <h1 className="text-[17px] font-bold tracking-[-0.02em] text-[#12312B] dark:text-[#F3F8F5]">
-            Active Medications
-          </h1>
-          <p className="text-[12.5px] text-[#52736D] dark:text-[#B6C7C1]">
-            {activeMeds.length} tracked for cross-prescription safety
-          </p>
+    <div>
+      <PageTitle
+        title="Medicines"
+        subtitle={
+          activeMeds.length === 0
+            ? "Nothing here yet."
+            : needsConfirmation > 0
+            ? `${activeMeds.length} active, ${needsConfirmation} to confirm.`
+            : `${activeMeds.length} active. We check new prescriptions against these.`
+        }
+        action={
+          <Button size="sm" onClick={openAddSheet}>
+            <Plus className="size-[18px]" />
+            Add
+          </Button>
+        }
+      />
+
+      {showSearch && (
+        <div className="relative mb-4">
+          <Search
+            className="absolute left-4 top-1/2 size-5 -translate-y-1/2 text-ink-faint"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by brand or generic name"
+            aria-label="Search medicines"
+            className={cx(inputClass, "pl-12")}
+          />
         </div>
+      )}
 
-        <button
-          type="button"
-          onClick={openAddSheet}
-          className="h-10 px-3.5 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] text-white text-[12.5px] font-semibold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Med</span>
-        </button>
-      </div>
-
-      {/* Search Bar */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-[#7D9B95] dark:text-[#95ABA3] absolute left-3.5 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search brand or generic..."
-          className="w-full h-11 pl-10 pr-4 rounded-xl bg-white dark:bg-[#1B2A25] border border-black/[0.06] dark:border-white/[0.12] text-[13px] text-[#12312B] dark:text-[#F3F8F5] placeholder:text-[#7D9B95] dark:placeholder:text-[#95ABA3] focus:outline-none focus:border-[#0B7A6F] transition-colors"
-        />
-      </div>
-
-      {/* Grouped List */}
-      <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_3px_rgba(18,49,43,0.05)] divide-y divide-[#EFF4F2] dark:divide-white/[0.10] overflow-hidden transition-colors duration-300">
-        {filtered.length === 0 ? (
-          <div className="p-8 text-center text-[13px] text-[#52736D] dark:text-[#B6C7C1]">
-            No matching medicines found.
-          </div>
-        ) : (
-          filtered.map((med) => {
-            const slotLabels = SLOT_OPTIONS.filter((o) =>
-              med.slots.includes(o.key)
-            )
+      {activeMeds.length === 0 ? (
+        <section className="rounded-2xl bg-surface px-6 py-10 text-center ring-1 ring-line">
+          <p className="mx-auto max-w-[28ch] text-[16px] text-ink-soft">
+            Add the medicines you take so new prescriptions can be checked against them.
+          </p>
+          <Button className="mt-5" onClick={openAddSheet}>
+            <Plus className="size-[18px]" />
+            Add a medicine
+          </Button>
+        </section>
+      ) : filtered.length === 0 ? (
+        <p className="py-10 text-center text-[16px] text-ink-soft">
+          No medicines match &ldquo;{query}&rdquo;.
+        </p>
+      ) : (
+        <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+          {filtered.map((med) => {
+            const slotLabels = SLOT_OPTIONS.filter((o) => med.slots.includes(o.key))
               .map((o) => o.short)
-              .join(" · ");
+              .join(", ");
+            const meal = formatMealRelation(med.mealRelation);
+            const needsCheck = med.confidence !== "high";
 
             return (
-              <div key={med.id} className="p-4 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-[#E6F6F3] dark:bg-[#0B7F73]/30 flex items-center justify-center text-[#0B7A6F] dark:text-[#8DE0CF] shrink-0 mt-0.5">
-                      <Pill className="w-4 h-4" />
+              <li key={med.id}>
+                <button
+                  type="button"
+                  onClick={() => openEditSheet(med)}
+                  aria-label={`Edit ${med.brandName}`}
+                  className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-sunken"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="text-[17px] font-semibold leading-snug">
+                        {med.brandName}
+                      </span>
+                      <span className="text-[15px] text-ink-soft tabular-nums">
+                        {med.strength}
+                      </span>
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-baseline gap-1.5 flex-wrap">
-                        <h3 className="text-[14px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-                          {med.brandName}
-                        </h3>
-                        <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1]">
-                          {med.strength}
-                        </span>
-                        {med.variantLabel && (
-                          <span
-                            className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${
-                              med.targetGroup === "women"
-                                ? "bg-[#FCE7F3] dark:bg-[#4A1D33] text-[#9D174D] dark:text-[#F9A8D4]"
-                                : med.targetGroup === "men"
-                                ? "bg-[#E0F2FE] dark:bg-[#173347] text-[#0369A1] dark:text-[#7DD3FC]"
-                                : "bg-[#FEF3C7] dark:bg-[#55360E] text-[#B45309] dark:text-[#F6CE78]"
-                            }`}
-                          >
-                            {med.variantLabel}
-                          </span>
-                        )}
-                        {med.isOngoing && (
-                          <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[#F0F5F3] dark:bg-[#263832] text-[#52736D] dark:text-[#8DE0CF]">
-                            Ongoing
-                          </span>
-                        )}
+                    <p className="mt-0.5 text-[15px] text-ink-soft">{med.genericName}</p>
+                    <p className="mt-2 text-[15px]">
+                      {slotLabels || med.frequencyCode}, {lcFirst(meal.en)}
+                    </p>
+                    {(med.variantLabel || med.isOngoing) && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {med.variantLabel && <Tag>{med.variantLabel}</Tag>}
+                        {med.isOngoing && <Tag>Ongoing</Tag>}
                       </div>
-                      <p className="text-[12px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
-                        {med.genericName}
-                      </p>
-                    </div>
+                    )}
                   </div>
+                  <ChevronRight className="size-5 shrink-0 text-ink-faint" aria-hidden="true" />
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      removeMedication(med.id);
-                      onToast(`Removed ${med.brandName}`);
-                    }}
-                    aria-label={`Remove ${med.brandName}`}
-                    className="w-11 h-11 -mr-2 -mt-1 rounded-xl flex items-center justify-center text-[#8FA8A2] hover:text-[#B91C1C] hover:bg-[#FEF2F2] dark:hover:bg-[#492024] transition-colors cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Schedule summary + Edit & Confirm controls */}
-                <div className="flex items-center justify-between gap-2 text-[11.5px] pl-12 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => openEditSheet(med)}
-                    aria-label={`Edit schedule for ${med.brandName}`}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] text-[#12312B] dark:text-[#E2ECE8] font-medium transition-colors cursor-pointer"
-                  >
-                    <Clock className="w-3.5 h-3.5 text-[#0B7A6F] dark:text-[#8DE0CF] shrink-0" />
-                    <span>{slotLabels || med.frequencyCode}</span>
-                    <span className="text-[#0B7A6F] dark:text-[#8DE0CF] font-semibold">
-                      · Edit
-                    </span>
-                  </button>
-
-                  {med.confidence === "high" ? (
-                    <span className="inline-flex items-center gap-1 text-[#0B7A6F] dark:text-[#8DE0CF] font-semibold">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {med.userConfirmed ? "Confirmed" : "Verified"}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
+                {needsCheck && (
+                  <div className="px-4 pb-4">
+                    <ConfidenceStatus
+                      confidence={med.confidence}
+                      userConfirmed={med.userConfirmed}
+                      onConfirm={() => {
                         confirmMedication(med.id);
                         onToast(`${med.brandName} confirmed`);
                       }}
-                      className="inline-flex items-center gap-1 text-[#B45309] dark:text-[#F6CE78] bg-[#FEF3C7] dark:bg-[#55360E] min-h-[36px] px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer"
-                    >
-                      <AlertTriangle className="w-3 h-3 shrink-0" /> Tap to Confirm
-                    </button>
-                  )}
-                </div>
-              </div>
+                    />
+                  </div>
+                )}
+              </li>
             );
-          })
-        )}
-      </div>
+          })}
+        </ul>
+      )}
 
-      {/* Add Medicine / Edit Schedule BottomSheet */}
       <BottomSheet
         open={sheetMode !== "closed"}
-        onClose={() => setSheetMode("closed")}
-        title={
-          sheetMode === "add"
-            ? "Add Medicine"
-            : editingMed
-            ? `Schedule · ${editingMed.brandName}`
-            : "Edit Schedule"
-        }
+        onClose={closeSheet}
+        title={sheetMode === "add" ? "Add a medicine" : editingMed ? editingMed.brandName : "Edit"}
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={handleSave} className="space-y-6">
+          {sheetMode === "edit" && editingMed && (
+            <p className="-mt-3 text-[16px] text-ink-soft">
+              {editingMed.genericName}, {editingMed.strength}
+            </p>
+          )}
+
           {sheetMode === "add" && (
-            <div className="space-y-2.5">
-              <div>
-                <label
-                  htmlFor="med-brand-input"
-                  className="text-[11.5px] font-semibold text-[#52736D] dark:text-[#B6C7C1] block mb-1"
-                >
-                  Medicine Name
-                </label>
+            <div className="space-y-4">
+              <Field label="Medicine name" htmlFor="med-brand-input">
                 <input
                   id="med-brand-input"
                   type="text"
@@ -322,13 +306,14 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                   maxLength={80}
                   value={brandName}
                   onChange={(e) => setBrandName(e.target.value)}
-                  placeholder="e.g. Panadol, Centrum Men, Risek..."
-                  className="w-full h-11 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F8F7] dark:bg-[#263832] text-[13.5px] text-[#12312B] dark:text-[#F3F8F5] focus:bg-white dark:focus:bg-[#30483F] focus:outline-none focus:border-[#0B7A6F]"
+                  placeholder="For example, Panadol or Risek"
+                  autoComplete="off"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
 
               {quickFillSuggestions.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
+                <div className="-mt-1 flex flex-wrap gap-2">
                   {quickFillSuggestions.map((f) => (
                     <button
                       key={f.brand}
@@ -338,7 +323,7 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                         setStrength(f.commonStrengths[0] || "Standard");
                         setMealRelation(f.defaultMealRelation);
                       }}
-                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#E6F6F3] dark:bg-[#0B7F73]/30 text-[#0B7A6F] dark:text-[#8DE0CF] cursor-pointer"
+                      className="h-10 rounded-full bg-brand-tint px-4 text-[15px] font-semibold text-brand-ink"
                     >
                       {f.brand}
                     </button>
@@ -346,14 +331,8 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="med-strength-input"
-                    className="text-[11.5px] font-semibold text-[#52736D] dark:text-[#B6C7C1] block mb-1"
-                  >
-                    Strength
-                  </label>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Strength" htmlFor="med-strength-input">
                   <input
                     id="med-strength-input"
                     type="text"
@@ -361,16 +340,10 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                     value={strength}
                     onChange={(e) => setStrength(e.target.value)}
                     placeholder="500mg"
-                    className="w-full h-11 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F8F7] dark:bg-[#263832] text-[13.5px] text-[#12312B] dark:text-[#F3F8F5] focus:bg-white dark:focus:bg-[#30483F] focus:outline-none focus:border-[#0B7A6F]"
+                    className={inputClass}
                   />
-                </div>
-                <div>
-                  <label
-                    htmlFor="med-dosage-input"
-                    className="text-[11.5px] font-semibold text-[#52736D] dark:text-[#B6C7C1] block mb-1"
-                  >
-                    Dose Amount
-                  </label>
+                </Field>
+                <Field label="Dose" htmlFor="med-dosage-input">
                   <input
                     id="med-dosage-input"
                     type="text"
@@ -378,24 +351,34 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                     value={dosageText}
                     onChange={(e) => setDosageText(e.target.value)}
                     placeholder="1 tablet"
-                    className="w-full h-11 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F8F7] dark:bg-[#263832] text-[13.5px] text-[#12312B] dark:text-[#F3F8F5] focus:bg-white dark:focus:bg-[#30483F] focus:outline-none focus:border-[#0B7A6F]"
+                    className={inputClass}
                   />
-                </div>
+                </Field>
               </div>
             </div>
           )}
 
-          {/* Daily Time Slots */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[#52736D] dark:text-[#B6C7C1]">
-                Daily Time Slots
-              </span>
-              <span className="font-mono text-[11px] font-semibold text-[#0B7A6F] dark:text-[#8DE0CF]">
+          {sheetMode === "edit" && (
+            <Field label="Dose" htmlFor="med-dosage-edit">
+              <input
+                id="med-dosage-edit"
+                type="text"
+                maxLength={40}
+                value={dosageText}
+                onChange={(e) => setDosageText(e.target.value)}
+                className={inputClass}
+              />
+            </Field>
+          )}
+
+          <fieldset>
+            <legend className="mb-2 flex w-full items-baseline justify-between">
+              <span className="text-[14px] font-medium text-ink-soft">When to take it</span>
+              <span className="text-[14px] font-medium text-brand-ink tabular-nums">
                 {slotsToFrequencyCode(slots)}
               </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
+            </legend>
+            <div className="grid grid-cols-2 gap-2.5">
               {SLOT_OPTIONS.map((opt) => {
                 const active = slots.includes(opt.key);
                 return (
@@ -404,26 +387,26 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                     type="button"
                     onClick={() => toggleSlot(opt.key)}
                     aria-pressed={active}
-                    className={`h-11 px-3 rounded-xl border text-left flex items-center justify-between transition-all cursor-pointer ${
+                    className={cx(
+                      "flex h-14 flex-col items-start justify-center rounded-[14px] px-4 text-left transition-colors",
                       active
-                        ? "bg-[#E6F6F3] dark:bg-[#0B7F73]/30 border-[#0B7A6F] dark:border-[#8DE0CF] text-[#0B7A6F] dark:text-[#8DE0CF]"
-                        : "bg-[#F5F8F7] dark:bg-[#263832] border-transparent text-[#12312B] dark:text-[#E2ECE8]"
-                    }`}
+                        ? "bg-brand-tint text-brand-ink ring-2 ring-brand"
+                        : "bg-sunken text-ink"
+                    )}
                   >
-                    <span className="text-[12.5px] font-semibold">{opt.short}</span>
-                    <span className="font-mono text-[10.5px] opacity-80">{opt.time}</span>
+                    <span className="text-[16px] font-semibold leading-tight">{opt.short}</span>
+                    <span className="text-[13px] leading-tight opacity-80 tabular-nums">
+                      {opt.time}
+                    </span>
                   </button>
                 );
               })}
             </div>
-          </div>
+          </fieldset>
 
-          {/* Meal Relation */}
-          <div className="space-y-2">
-            <span className="text-[12px] font-semibold text-[#52736D] dark:text-[#B6C7C1] block">
-              Meal Timing
-            </span>
-            <div className="grid grid-cols-2 gap-2">
+          <fieldset>
+            <legend className="mb-2 text-[14px] font-medium text-ink-soft">With food</legend>
+            <div className="grid grid-cols-2 gap-2.5">
               {MEAL_OPTIONS.map((opt) => {
                 const active = mealRelation === opt.key;
                 return (
@@ -432,55 +415,63 @@ export function MedsView({ onToast }: { onToast: (msg: string) => void }) {
                     type="button"
                     onClick={() => setMealRelation(opt.key)}
                     aria-pressed={active}
-                    className={`h-10 px-3 rounded-xl text-[12px] font-semibold transition-all cursor-pointer ${
-                      active
-                        ? "bg-[#12312B] dark:bg-[#8DE0CF] text-white dark:text-[#0B1513]"
-                        : "bg-[#F0F5F3] dark:bg-[#263832] text-[#12312B] dark:text-[#E2ECE8]"
-                    }`}
+                    className={cx(
+                      "h-12 rounded-[14px] text-[16px] font-semibold transition-colors",
+                      active ? "bg-ink text-canvas" : "bg-sunken text-ink"
+                    )}
                   >
                     {opt.label}
                   </button>
                 );
               })}
             </div>
-          </div>
+          </fieldset>
 
-          {/* Duration / Ongoing Toggle */}
-          <div className="flex items-center justify-between gap-3 bg-[#F5F8F7] dark:bg-[#263832] rounded-xl p-3">
-            <label className="flex items-center gap-2 text-[12.5px] font-semibold text-[#12312B] dark:text-[#F3F8F5] cursor-pointer">
+          <div className="rounded-[14px] bg-sunken p-4">
+            <label className="flex cursor-pointer items-center gap-3 text-[16px] font-medium">
               <input
                 type="checkbox"
                 checked={isOngoing}
                 onChange={(e) => setIsOngoing(e.target.checked)}
-                className="w-4 h-4 accent-[#0B7A6F]"
+                className="size-5 accent-[var(--c-brand)]"
               />
-              <span>Ongoing daily medicine</span>
+              Ongoing, taken every day
             </label>
-
             {!isOngoing && (
-              <div className="flex items-center gap-1.5">
+              <div className="mt-3 flex items-center gap-3 border-t border-line pt-3">
+                <label htmlFor="med-duration" className="text-[16px] text-ink-soft">
+                  Take for
+                </label>
                 <input
+                  id="med-duration"
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={365}
                   value={durationDays}
                   onChange={(e) => setDurationDays(Number(e.target.value) || 1)}
-                  aria-label="Duration in days"
-                  className="w-16 h-9 px-2 rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1B2A25] text-center font-mono text-[12.5px] text-[#12312B] dark:text-[#F3F8F5]"
+                  className="h-11 w-20 rounded-xl bg-surface text-center text-[16px] tabular-nums focus:outline-none focus:ring-2 focus:ring-brand/30"
                 />
-                <span className="text-[12px] text-[#52736D] dark:text-[#B6C7C1]">
-                  days
-                </span>
+                <span className="text-[16px] text-ink-soft">days</span>
               </div>
             )}
           </div>
 
-          <button
-            type="submit"
-            className="w-full h-11 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] text-white text-[13.5px] font-semibold transition-all active:scale-[0.98] cursor-pointer"
-          >
-            {sheetMode === "add" ? "Add to Schedule" : "Save Schedule"}
-          </button>
+          <div className="space-y-2">
+            <Button type="submit" size="lg" className="w-full">
+              {sheetMode === "add" ? "Add to schedule" : "Save changes"}
+            </Button>
+            {sheetMode === "edit" && editingMed && (
+              <Button
+                variant="danger"
+                className="w-full"
+                onClick={handleRemove}
+              >
+                <Trash2 className="size-[18px]" />
+                {confirmingRemove ? "Tap again to remove" : "Remove medicine"}
+              </Button>
+            )}
+          </div>
         </form>
       </BottomSheet>
     </div>

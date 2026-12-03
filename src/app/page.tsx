@@ -1,15 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  CalendarCheck,
-  Camera,
-  ClipboardList,
-  Pill,
-  RotateCcw,
-  User,
-} from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarCheck, Pill, RotateCcw, ScanLine, Stethoscope } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { ScheduleView } from "@/components/ScheduleView";
 import { IntakeView } from "@/components/IntakeView";
@@ -17,9 +9,32 @@ import { ScanRxView } from "@/components/ScanRxView";
 import { MedsView } from "@/components/MedsView";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { Button, Field, cx, inputClass } from "@/components/ui/kit";
 import { useSehat } from "@/context/SehatContext";
 
-type TabKey = "schedule" | "intake" | "scan" | "meds";
+type TabKey = "schedule" | "meds" | "scan" | "intake";
+
+const NAV_ITEMS: {
+  key: TabKey;
+  label: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+}[] = [
+  { key: "schedule", label: "Today", icon: CalendarCheck },
+  { key: "meds", label: "Medicines", icon: Pill },
+  { key: "scan", label: "Scan", icon: ScanLine },
+  { key: "intake", label: "Symptoms", icon: Stethoscope },
+];
+
+function initialsOf(name: string) {
+  const letters = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("");
+  return (letters || "P").toUpperCase();
+}
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<TabKey>("schedule");
@@ -27,14 +42,8 @@ export default function HomePage() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const {
-    patientName,
-    ageGender,
-    setPatientInfo,
-    activeMeds,
-    conflicts,
-    resetDemoData,
-  } = useSehat();
+  const { patientName, ageGender, setPatientInfo, conflicts, resetDemoData } =
+    useSehat();
 
   useEffect(() => {
     return () => {
@@ -42,178 +51,160 @@ export default function HomePage() {
     };
   }, []);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToast(msg);
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-    }, 2400);
-  };
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
 
-  const navItems: {
-    key: TabKey;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    badge?: number;
-  }[] = [
-    { key: "schedule", label: "Schedule", icon: CalendarCheck },
-    { key: "intake", label: "Intake", icon: ClipboardList },
-    { key: "scan", label: "Scan Rx", icon: Camera },
-    { key: "meds", label: "Meds", icon: Pill, badge: activeMeds.length },
-  ];
+  const goTo = useCallback((tab: TabKey) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
 
   return (
     <>
-      {/* Clean Top Bar */}
-      <header className="sticky top-0 z-20 bg-[#F5F8F7]/92 dark:bg-[#121D19]/92 backdrop-blur-md px-4 pt-3 pb-2.5 flex items-center justify-between gap-1.5 transition-colors duration-300">
+      <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between bg-canvas/90 px-5 backdrop-blur-md">
         <BrandLogo />
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {conflicts.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("schedule")}
-              aria-label={`${conflicts.length} medication safety ${
-                conflicts.length === 1 ? "alert" : "alerts"
-              }`}
-              className="h-11 min-w-[44px] px-2.5 rounded-full bg-[#FEF2F2] dark:bg-[#492024] border border-[#FECACA] dark:border-[#A34850]/60 text-[#B91C1C] dark:text-[#FFB6B6] text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-transform active:scale-95"
-            >
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>{conflicts.length}</span>
-            </button>
-          )}
+        <div className="-mr-2 flex items-center gap-1">
           <ThemeToggle />
           <button
             type="button"
             onClick={() => setProfileOpen(true)}
             aria-label={`Patient profile: ${patientName}`}
-            className="h-11 px-2.5 max-w-[92px] rounded-full bg-white dark:bg-[#1B2A25] border border-black/[0.06] dark:border-white/[0.12] shadow-2xs flex items-center justify-center gap-1.5 text-[12px] font-semibold text-[#12312B] dark:text-[#F3F8F5] hover:bg-[#F0F5F3] dark:hover:bg-[#263832] transition-colors cursor-pointer"
+            className="flex h-11 items-center gap-2 rounded-full border border-line bg-surface pl-1.5 pr-3.5 transition-colors hover:bg-sunken"
           >
-            <User className="w-4 h-4 text-[#0B7A6F] dark:text-[#8DE0CF] shrink-0" />
-            <span className="truncate">{patientName.split(" ")[0] || "Patient"}</span>
+            <span className="grid size-8 place-items-center rounded-full bg-brand-tint text-[13px] font-semibold text-brand-ink">
+              {initialsOf(patientName)}
+            </span>
+            <span className="max-w-[78px] truncate text-[15px] font-medium">
+              {patientName.trim().split(/\s+/)[0] || "Patient"}
+            </span>
           </button>
         </div>
       </header>
 
-      {/* Top Floating Toast (sits cleanly over the header bar so content headings stay unobstructed) */}
+      <main className="flex-1 px-5 pb-40">
+        <div key={activeTab} className="animate-fade-in">
+          {activeTab === "schedule" && (
+            <ScheduleView onToast={showToast} onNavigate={goTo} />
+          )}
+          {activeTab === "meds" && <MedsView onToast={showToast} />}
+          {activeTab === "scan" && (
+            <ScanRxView onSaved={() => goTo("schedule")} onToast={showToast} />
+          )}
+          {activeTab === "intake" && <IntakeView onToast={showToast} />}
+        </div>
+
+        <p className="pt-10 text-center text-[13px] text-ink-faint">
+          Informational aid only. Not a medical diagnosis.
+        </p>
+      </main>
+
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-3 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#12312B] dark:bg-[#8DE0CF] text-white dark:text-[#0B1513] text-[12.5px] font-semibold shadow-[0_6px_20px_rgba(18,49,43,0.22)] animate-slide-up whitespace-nowrap pointer-events-none"
+          className="animate-toast pointer-events-none fixed inset-x-0 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-40 mx-auto w-fit max-w-[calc(100vw-2.5rem)] rounded-full bg-ink px-5 py-3 text-[15px] font-medium text-canvas shadow-[0_8px_24px_rgba(0,0,0,0.18)]"
         >
           {toast}
         </div>
       )}
 
-      {/* Main Content */}
-      <main className="flex-1 px-4 pt-1 pb-32 overflow-y-auto">
-        {activeTab === "schedule" && <ScheduleView onToast={showToast} />}
-        {activeTab === "intake" && <IntakeView onToast={showToast} />}
-        {activeTab === "scan" && (
-          <ScanRxView
-            onSaved={() => setActiveTab("schedule")}
-            onToast={showToast}
-          />
-        )}
-        {activeTab === "meds" && <MedsView onToast={showToast} />}
-
-        <p className="text-center text-[11px] text-[#7D9B95] dark:text-[#95ABA3] pt-3 pb-2">
-          Informational aid only — not a medical diagnosis.
-        </p>
-      </main>
-
-      {/* Floating Frosted-Glass Bottom Navigation Dock with Scrim */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 flex justify-center px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-4 bg-gradient-to-t from-[#F5F8F7] via-[#F5F8F7]/85 to-transparent dark:from-[#121D19] dark:via-[#121D19]/85 pointer-events-none">
-        <nav
-          aria-label="Primary navigation"
-          className="pointer-events-auto w-full max-w-[398px] bg-white/95 dark:bg-[#1B2A25]/95 backdrop-blur-xl border border-black/[0.07] dark:border-white/[0.12] shadow-[0_8px_30px_rgba(18,49,43,0.1)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.45)] rounded-2xl p-1.5 grid grid-cols-4 gap-1 transition-colors duration-300"
-        >
-          {navItems.map((item) => {
+      <nav
+        aria-label="Primary"
+        className="fixed bottom-0 left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 border-t border-line bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
+      >
+        <ul className="grid grid-cols-4">
+          {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.key;
+            const showDot = item.key === "schedule" && conflicts.length > 0;
             return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setActiveTab(item.key)}
-                className={`relative flex flex-col items-center justify-center py-2 rounded-xl transition-all active:scale-95 cursor-pointer ${
-                  active
-                    ? "text-[#0B7A6F] dark:text-[#8DE0CF] bg-[#E6F6F3] dark:bg-[#0B7F73]/30"
-                    : "text-[#52736D] dark:text-[#A2B6AE] hover:text-[#12312B] dark:hover:text-[#F3F8F5]"
-                }`}
-              >
-                <span className="relative inline-flex">
-                  <Icon className="w-[19px] h-[19px]" />
-                  {typeof item.badge === "number" && item.badge > 0 && (
-                    <span className="absolute -top-2 -right-3.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#0B7A6F] text-white text-[9.5px] font-bold flex items-center justify-center leading-none ring-2 ring-white dark:ring-[#1B2A25]">
-                      {item.badge}
-                    </span>
+              <li key={item.key}>
+                <button
+                  type="button"
+                  onClick={() => goTo(item.key)}
+                  aria-current={active ? "page" : undefined}
+                  className={cx(
+                    "relative flex h-[68px] w-full flex-col items-center justify-center gap-1 transition-colors",
+                    active ? "text-brand-ink" : "text-ink-soft hover:text-ink"
                   )}
-                </span>
-                <span className="text-[11px] font-semibold mt-0.5">
-                  {item.label}
-                </span>
-              </button>
+                >
+                  {active && (
+                    <span className="absolute inset-x-6 top-0 h-[3px] rounded-b-full bg-brand" />
+                  )}
+                  <span className="relative">
+                    <Icon className="size-6" strokeWidth={active ? 2.25 : 1.75} />
+                    {showDot && (
+                      <>
+                        <span className="absolute -right-1 -top-0.5 size-2.5 rounded-full bg-alert ring-2 ring-canvas" />
+                        <span className="sr-only">
+                          {conflicts.length} medicine safety{" "}
+                          {conflicts.length === 1 ? "notice" : "notices"}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  <span
+                    className={cx(
+                      "text-[13px] leading-none",
+                      active ? "font-semibold" : "font-medium"
+                    )}
+                  >
+                    {item.label}
+                  </span>
+                </button>
+              </li>
             );
           })}
-        </nav>
-      </div>
+        </ul>
+      </nav>
 
-      {/* Patient Profile & Demo Reset Bottom Sheet */}
-      <BottomSheet
-        open={profileOpen}
-        onClose={() => setProfileOpen(false)}
-        title="Patient Profile"
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="col-span-2">
-              <label
-                htmlFor="patient-name-input"
-                className="text-[11.5px] font-semibold text-[#52736D] dark:text-[#B6C7C1] block mb-1"
-              >
-                Full Name
-              </label>
+      <BottomSheet open={profileOpen} onClose={closeProfile} title="Patient profile">
+        <div className="space-y-5">
+          <div className="grid grid-cols-[1fr_7.5rem] gap-3">
+            <Field label="Full name" htmlFor="patient-name-input">
               <input
                 id="patient-name-input"
                 type="text"
                 maxLength={80}
                 value={patientName}
                 onChange={(e) => setPatientInfo(e.target.value, ageGender)}
-                className="w-full h-11 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F8F7] dark:bg-[#263832] text-[13.5px] text-[#12312B] dark:text-[#F3F8F5] focus:bg-white dark:focus:bg-[#30483F] focus:outline-none focus:border-[#0B7A6F]"
+                className={inputClass}
               />
-            </div>
-            <div>
-              <label
-                htmlFor="patient-age-input"
-                className="text-[11.5px] font-semibold text-[#52736D] dark:text-[#B6C7C1] block mb-1"
-              >
-                Age / Sex
-              </label>
+            </Field>
+            <Field label="Age and sex" htmlFor="patient-age-input">
               <input
                 id="patient-age-input"
                 type="text"
                 maxLength={24}
                 value={ageGender}
                 onChange={(e) => setPatientInfo(patientName, e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F8F7] dark:bg-[#263832] text-[13.5px] text-[#12312B] dark:text-[#F3F8F5] focus:bg-white dark:focus:bg-[#30483F] focus:outline-none focus:border-[#0B7A6F]"
+                placeholder="62M"
+                className={inputClass}
               />
-            </div>
+            </Field>
           </div>
 
-          <button
-            type="button"
+          <p className="text-[14px] leading-snug text-ink-soft">
+            Your details and medicines are saved on this device only.
+          </p>
+
+          <Button
+            variant="outline"
+            className="w-full"
             onClick={() => {
               resetDemoData();
               setProfileOpen(false);
-              showToast("Demo data restored");
+              showToast("Sample data restored");
             }}
-            className="w-full h-11 rounded-xl border border-black/[0.08] dark:border-white/[0.12] hover:bg-[#F0F5F3] dark:hover:bg-[#263832] text-[13px] font-semibold text-[#12312B] dark:text-[#F3F8F5] flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Demo Data</span>
-          </button>
+            <RotateCcw className="size-4" />
+            Restore sample data
+          </Button>
         </div>
       </BottomSheet>
     </>

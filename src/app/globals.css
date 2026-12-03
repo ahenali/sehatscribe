@@ -2,34 +2,146 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme inline {
-  --font-sans: var(--font-plus-jakarta);
-  --font-mono: var(--font-jetbrains-mono);
+/* ------------------------------------------------------------------ */
+/*  Design tokens                                                      */
+/*  One place to change the look. Components use semantic names        */
+/*  (bg-surface, text-ink-soft, border-line) and never raw hex values, */
+/*  so light and dark mode stay in sync automatically.                 */
+/* ------------------------------------------------------------------ */
+
+:root {
+  --c-canvas: #f6f7f6;
+  --c-surface: #ffffff;
+  --c-sunken: #edf0ef;
+  --c-line: #e1e7e5;
+  --c-line-strong: #c3cecb;
+
+  --c-ink: #10231f;
+  --c-ink-soft: #485d58;
+  --c-ink-faint: #7a8c87;
+
+  --c-brand: #0a6b62;
+  --c-on-brand: #ffffff;
+  --c-brand-ink: #0a6b62;
+  --c-brand-tint: #e2f0ed;
+
+  --c-alert: #b3261e;
+  --c-alert-tint: #fbeeec;
+  --c-alert-ink: #8c1d18;
+
+  --c-caution-tint: #faf0da;
+  --c-caution-ink: #754b00;
+
+  color-scheme: light;
 }
+
+:root.dark {
+  --c-canvas: #0c1210;
+  --c-surface: #141c19;
+  --c-sunken: #1b2521;
+  --c-line: #26332e;
+  --c-line-strong: #3b4a45;
+
+  --c-ink: #e9f0ed;
+  --c-ink-soft: #a3b5ae;
+  --c-ink-faint: #71847c;
+
+  --c-brand: #43b8a6;
+  --c-on-brand: #04201b;
+  --c-brand-ink: #6fd0c0;
+  --c-brand-tint: #15332e;
+
+  --c-alert: #f2766d;
+  --c-alert-tint: #2c1816;
+  --c-alert-ink: #f4a39d;
+
+  --c-caution-tint: #2b2112;
+  --c-caution-ink: #e8c27a;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: var(--font-atkinson), "Noto Naskh Arabic", system-ui, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-atkinson), system-ui, sans-serif;
+
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-sunken: var(--c-sunken);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+
+  --color-ink: var(--c-ink);
+  --color-ink-soft: var(--c-ink-soft);
+  --color-ink-faint: var(--c-ink-faint);
+
+  --color-brand: var(--c-brand);
+  --color-on-brand: var(--c-on-brand);
+  --color-brand-ink: var(--c-brand-ink);
+  --color-brand-tint: var(--c-brand-tint);
+
+  --color-alert: var(--c-alert);
+  --color-alert-tint: var(--c-alert-tint);
+  --color-alert-ink: var(--c-alert-ink);
+
+  --color-caution-tint: var(--c-caution-tint);
+  --color-caution-ink: var(--c-caution-ink);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Base                                                               */
+/* ------------------------------------------------------------------ */
 
 html {
-  color-scheme: light;
-  transition: background-color 0.3s ease, color 0.3s ease;
-}
-
-html.dark {
-  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   -webkit-tap-highlight-color: transparent;
+  font-size: 16px;
+  line-height: 1.5;
 }
 
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+button,
+a,
+input,
+textarea,
+select {
+  font: inherit;
 }
+
+button {
+  cursor: pointer;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-brand-ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: var(--c-brand-tint);
+  color: var(--c-ink);
+}
+
+::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* Urdu script typed or dictated into inputs should read right-to-left */
+textarea {
+  unicode-bidi: plaintext;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Motion. Only where it answers a tap or explains a state change.    */
+/* ------------------------------------------------------------------ */
 
 @keyframes fadeIn {
   from {
@@ -40,15 +152,86 @@ body {
   }
 }
 
-.animate-slide-up {
-  animation: slideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+@keyframes sheetUp {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes toastIn {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes drawCheck {
+  from {
+    stroke-dashoffset: 22;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes listening {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-alert) 40%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--c-alert) 0%, transparent);
+  }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.18s ease-out forwards;
+  animation: fadeIn 0.16s ease-out both;
 }
 
-::-webkit-scrollbar {
-  width: 0px;
-  height: 0px;
+.animate-sheet-up {
+  animation: sheetUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-toast {
+  animation: toastIn 0.2s ease-out both;
+}
+
+.animate-indeterminate {
+  animation: indeterminate 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-listening {
+  animation: listening 1.2s ease-out infinite;
+}
+
+.check-draw {
+  stroke-dasharray: 22;
+  animation: drawCheck 0.22s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

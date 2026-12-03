@@ -1,18 +1,21 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  Camera,
-  CheckCircle2,
-  Loader2,
-  ShieldAlert,
-  Trash2,
-} from "lucide-react";
+import { Camera, ChevronRight, RotateCcw, Trash2 } from "lucide-react";
 import { useSehat } from "@/context/SehatContext";
 import { matchFormularyBrand } from "@/data/pk-formulary";
 import { detectMedicationConflicts } from "@/lib/conflict-engine";
 import { DecodedMedication, PrescriptionScanResult } from "@/types/sehat";
+import {
+  Button,
+  ConfidenceStatus,
+  Notice,
+  PageTitle,
+  Tag,
+  cx,
+  lcFirst,
+} from "@/components/ui/kit";
+import { formatMealRelation } from "@/lib/exports";
 
 const MAX_UPLOAD_BYTES = 3.5 * 1024 * 1024;
 
@@ -206,244 +209,269 @@ export function ScanRxView({
     onSaved();
   };
 
+  const startOver = () => {
+    setResult(null);
+    setPreviewUrl(null);
+    setError("");
+  };
+
+  const unconfirmed = result
+    ? result.medications.filter((m) => m.confidence !== "high").length
+    : 0;
+  const hasCredits = result ? [result.doctorName, result.clinicName].filter(Boolean) : [];
+
   return (
-    <div className="space-y-4 pb-4 animate-fade-in">
-      <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_3px_rgba(18,49,43,0.05)] p-4 space-y-3.5 transition-colors duration-300">
-        <div>
-          <h1 className="text-[16px] font-bold tracking-[-0.02em] text-[#12312B] dark:text-[#F3F8F5]">
-            Scan Prescription / Receipt
-          </h1>
-          <p className="text-[12.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
-            Capture or choose a photo from gallery to decode brands &amp; variants
-          </p>
-        </div>
+    <div>
+      <PageTitle
+        title="Scan a prescription"
+        subtitle={
+          result
+            ? undefined
+            : "Take a photo of a handwritten prescription or a pharmacy receipt. We'll read it and check it against your current medicines."
+        }
+      />
 
-        {/* Single input without `capture` so mobile OS offers both Camera & Gallery */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handleFileChange}
-          className="hidden"
-        />
+      {/* Single input without `capture` so mobile OS offers both Camera & Gallery */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange}
+        className="hidden"
+      />
 
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={loading}
-          className="w-full rounded-2xl border border-dashed border-[#C4D4D0] dark:border-[#3B574F] hover:border-[#0B7A6F] dark:hover:border-[#8DE0CF] bg-[#F5F8F7] dark:bg-[#263832] hover:bg-[#E6F6F3]/60 dark:hover:bg-[#30483F] p-6 flex flex-col items-center justify-center gap-2.5 transition-all active:scale-[0.99] cursor-pointer"
-        >
-          {previewUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={previewUrl}
-              alt="Prescription preview"
-              className="max-h-44 rounded-xl object-contain"
-            />
-          ) : (
-            <>
-              <div className="w-12 h-12 rounded-2xl bg-[#E6F6F3] dark:bg-[#0B7F73]/30 flex items-center justify-center text-[#0B7A6F] dark:text-[#8DE0CF]">
-                <Camera className="w-5 h-5" />
-              </div>
-              <div className="text-center">
-                <p className="text-[13.5px] font-semibold text-[#12312B] dark:text-[#F3F8F5]">
-                  Take Photo or Choose from Gallery
-                </p>
-                <p className="text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] mt-0.5">
-                  Handwritten parchi or pharmacy receipt
-                </p>
-              </div>
-            </>
+      {!result && (
+        <>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={loading}
+            aria-label="Take a photo or choose an image"
+            className={cx(
+              "relative flex w-full flex-col items-center justify-center overflow-hidden rounded-2xl bg-surface ring-1 ring-line transition-colors",
+              previewUrl ? "min-h-[220px] p-3" : "min-h-[240px] gap-4 p-8 hover:bg-sunken"
+            )}
+          >
+            {previewUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={previewUrl}
+                alt="Your prescription photo"
+                className="max-h-[320px] w-full rounded-xl object-contain"
+              />
+            ) : (
+              <>
+                <span className="grid size-16 place-items-center rounded-full bg-brand-tint text-brand-ink">
+                  <Camera className="size-7" />
+                </span>
+                <span className="text-center">
+                  <span className="block text-[18px] font-semibold">
+                    Take a photo or choose an image
+                  </span>
+                  <span className="mt-1 block text-[15px] text-ink-soft">
+                    Keep the whole page in view and in good light.
+                  </span>
+                </span>
+              </>
+            )}
+
+            {loading && (
+              <span className="absolute inset-x-0 bottom-0 bg-surface/95 px-4 pb-4 pt-3 backdrop-blur-sm">
+                <span className="block text-center text-[15px] font-medium">
+                  Reading your prescription and checking safety
+                </span>
+                <span className="mt-3 block h-1.5 overflow-hidden rounded-full bg-sunken">
+                  <span className="animate-indeterminate block h-full w-2/5 rounded-full bg-brand" />
+                </span>
+              </span>
+            )}
+          </button>
+
+          {error && (
+            <Notice role="alert" className="mt-4" title="We couldn't read that">
+              {error}
+            </Notice>
           )}
-        </button>
 
-        {/* Quick-test samples */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void analyzeImage(undefined, "flu_conflict")}
-            className="min-w-0 w-full text-left px-3 py-2.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] transition-colors cursor-pointer"
-          >
-            <p className="text-[12px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
-              Flu + Conflict Rx
-            </p>
-            <p className="text-[11px] text-[#52736D] dark:text-[#B6C7C1] truncate">
-              Augmentin, Brufen
-            </p>
-          </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void analyzeImage(undefined, "gastric_low_conf")}
-            className="min-w-0 w-full text-left px-3 py-2.5 rounded-xl bg-[#F0F5F3] dark:bg-[#263832] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46] transition-colors cursor-pointer"
-          >
-            <p className="text-[12px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
-              Variants &amp; Unclear
-            </p>
-            <p className="text-[11px] text-[#52736D] dark:text-[#B6C7C1] truncate">
-              Azomax, Centrum
-            </p>
-          </button>
-        </div>
+          <section className="mt-9" aria-labelledby="sample-heading">
+            <h2 id="sample-heading" className="text-[17px] font-semibold">
+              No prescription handy?
+            </h2>
+            <p className="mt-0.5 text-[15px] text-ink-soft">Try a sample to see how it works.</p>
+            <ul className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+              {[
+                {
+                  key: "flu_conflict",
+                  title: "Flu prescription with a conflict",
+                  detail: "Augmentin and Brufen",
+                },
+                {
+                  key: "gastric_low_conf",
+                  title: "Unclear handwriting and variants",
+                  detail: "Azomax and Centrum",
+                },
+              ].map((s) => (
+                <li key={s.key}>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void analyzeImage(undefined, s.key)}
+                    className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-sunken disabled:opacity-50"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[16px] font-semibold">{s.title}</span>
+                      <span className="block text-[15px] text-ink-soft">{s.detail}</span>
+                    </span>
+                    <ChevronRight className="size-5 shrink-0 text-ink-faint" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
 
-        {loading && (
-          <div className="flex items-center justify-center gap-2 py-2 text-[13px] font-medium text-[#0B7A6F] dark:text-[#8DE0CF]">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            <span>Reading prescription &amp; checking safety...</span>
-          </div>
-        )}
-
-        {error && (
-          <p className="text-[12px] text-[#B91C1C] dark:text-[#FFB6B6] font-medium">
-            {error}
-          </p>
-        )}
-      </div>
-
-      {/* Interactive Review Card */}
       {result && (
-        <div className="bg-white dark:bg-[#1B2A25] rounded-[20px] border border-black/[0.05] dark:border-white/[0.11] shadow-[0_1px_3px_rgba(18,49,43,0.05)] p-4 space-y-3.5 animate-slide-up transition-colors duration-300">
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#EFF4F2] dark:border-white/[0.10]">
+        <section aria-labelledby="review-heading">
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-[14.5px] font-bold text-[#12312B] dark:text-[#F3F8F5] truncate">
-                Review Decoded Medicines
+              <h2
+                id="review-heading"
+                className="font-display text-[24px] font-semibold leading-tight tracking-[-0.025em]"
+              >
+                Review before saving
               </h2>
-              <p className="text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] truncate">
-                {result.doctorName} · {result.clinicName}
+              <p className="mt-1 text-[15px] text-ink-soft">
+                {hasCredits.length > 0
+                  ? hasCredits.join(", ")
+                  : "Check each medicine against your prescription."}
               </p>
             </div>
-            <span className="text-[10.5px] font-mono uppercase px-2 py-0.5 rounded-md bg-[#F0F5F3] dark:bg-[#263832] text-[#52736D] dark:text-[#8DE0CF] shrink-0">
-              {result.mode}
-            </span>
+            <Tag tone={result.mode === "live" ? "brand" : "neutral"}>
+              {result.mode === "live" ? "Read by AI" : "Sample"}
+            </Tag>
           </div>
 
           {result.conflicts.length > 0 && (
-            <div className="bg-[#FEF2F2] dark:bg-[#3A1D20] border border-[#FECACA]/80 dark:border-[#A34850]/65 rounded-2xl p-3 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[#B91C1C] dark:text-[#FFB6B6]">
-                <ShieldAlert className="w-4 h-4 shrink-0" />
-                <p className="text-[12.5px] font-bold">Safety &amp; Conflict Notice</p>
-              </div>
-              {result.conflicts.map((c) => (
-                <p
-                  key={c.id}
-                  className="text-[12px] text-[#7F1D1D] dark:text-[#FFB6B6]/90 leading-snug"
-                >
-                  <strong>{c.title}:</strong> {c.description}
-                </p>
-              ))}
-            </div>
+            <Notice
+              role="alert"
+              className="mt-5"
+              title="Safety notice. Ask your doctor or pharmacist."
+            >
+              <ul className="mt-2 space-y-3">
+                {result.conflicts.map((c) => (
+                  <li key={c.id} className="border-t border-current/15 pt-3">
+                    <p className="font-semibold">{c.title}</p>
+                    <p className="mt-0.5">{c.description}</p>
+                  </li>
+                ))}
+              </ul>
+            </Notice>
           )}
 
-          <div className="divide-y divide-[#EFF4F2] dark:divide-white/[0.10]">
-            {result.medications.map((med) => (
-              <div key={med.id} className="py-3 first:pt-1 last:pb-1 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-baseline gap-1.5 min-w-0 flex-wrap">
-                    <p className="text-[14px] font-semibold text-[#12312B] dark:text-[#F3F8F5] truncate">
-                      {med.brandName}
-                    </p>
-                    <span className="font-mono text-[11.5px] text-[#52736D] dark:text-[#B6C7C1] shrink-0">
-                      {med.strength}
-                    </span>
-                    {med.variantLabel && (
-                      <span
-                        className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                          med.targetGroup === "women"
-                            ? "bg-[#FCE7F3] dark:bg-[#4A1D33] text-[#9D174D] dark:text-[#F9A8D4]"
-                            : med.targetGroup === "men"
-                            ? "bg-[#E0F2FE] dark:bg-[#173347] text-[#0369A1] dark:text-[#7DD3FC]"
-                            : "bg-[#FEF3C7] dark:bg-[#55360E] text-[#B45309] dark:text-[#F6CE78]"
-                        }`}
-                      >
-                        {med.variantLabel}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {med.confidence === "high" ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B7A6F] dark:text-[#8DE0CF]">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        {med.userConfirmed ? "Confirmed" : "Verified"}
-                      </span>
-                    ) : (
+          {result.medications.length === 0 ? (
+            <p className="py-10 text-center text-[16px] text-ink-soft">
+              All medicines were removed. Start over to scan again.
+            </p>
+          ) : (
+            <ul className="mt-5 divide-y divide-line overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+              {result.medications.map((med) => {
+                const meal = formatMealRelation(med.mealRelation);
+                return (
+                  <li key={med.id} className="space-y-3 px-4 py-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="text-[17px] font-semibold leading-snug">
+                            {med.brandName}
+                          </span>
+                          <span className="text-[15px] text-ink-soft tabular-nums">
+                            {med.strength}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[15px] text-ink-soft">{med.genericName}</p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => confirmDecodedMed(med.id)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] dark:bg-[#55360E] text-[#B45309] dark:text-[#F6CE78] cursor-pointer"
+                        onClick={() => removeDecodedMed(med.id)}
+                        aria-label={`Remove ${med.brandName}`}
+                        className="-mr-2 -mt-1 grid size-11 shrink-0 place-items-center rounded-full text-ink-faint transition-colors hover:bg-alert-tint hover:text-alert-ink"
                       >
-                        <AlertTriangle className="w-3 h-3 shrink-0" /> Tap to Confirm
+                        <Trash2 className="size-[18px]" />
                       </button>
+                    </div>
+
+                    <p className="text-[15px]">
+                      {med.dosageText}, {lcFirst(meal.en)}, for {med.durationDays}{" "}
+                      {med.durationDays === 1 ? "day" : "days"}
+                    </p>
+                    <p className="text-[15px] text-ink-soft">{med.urduInstruction}</p>
+
+                    {med.variantOptions && med.variantOptions.length > 0 && (
+                      <fieldset>
+                        <legend className="mb-2 text-[14px] font-medium text-ink-soft">
+                          Which version is it?
+                        </legend>
+                        <div className="flex flex-wrap gap-2">
+                          {med.variantOptions.map((opt) => {
+                            const selected = med.brandName.toLowerCase() === opt.toLowerCase();
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => selectMedVariant(med.id, opt)}
+                                className={cx(
+                                  "h-10 rounded-full px-4 text-[15px] font-semibold transition-colors",
+                                  selected ? "bg-ink text-canvas" : "bg-sunken text-ink"
+                                )}
+                              >
+                                {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </fieldset>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => removeDecodedMed(med.id)}
-                      aria-label={`Remove ${med.brandName}`}
-                      className="w-10 h-10 -mr-1.5 rounded-lg flex items-center justify-center text-[#8FA8A2] hover:text-[#B91C1C] cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
+                    {med.confidenceReason && (
+                      <p className="rounded-xl bg-caution-tint px-3.5 py-2.5 text-[14px] leading-snug text-caution-ink">
+                        {med.confidenceReason}
+                      </p>
+                    )}
 
-                <p className="text-[12px] text-[#52736D] dark:text-[#B6C7C1]">
-                  {med.genericName} ·{" "}
-                  <span className="font-mono">{med.frequencyCode}</span> ·{" "}
-                  {med.durationDays}d
-                </p>
-                <p className="text-[12px] text-[#284B44] dark:text-[#D7E7E1]">
-                  {med.urduInstruction}
-                </p>
+                    <ConfidenceStatus
+                      confidence={med.confidence}
+                      userConfirmed={med.userConfirmed}
+                      onConfirm={() => confirmDecodedMed(med.id)}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
-                {/* Gender / Formulation Variant Selector */}
-                {med.variantOptions && med.variantOptions.length > 0 && (
-                  <div className="space-y-1.5 pt-0.5">
-                    <p className="text-[11px] font-semibold text-[#52736D] dark:text-[#B6C7C1]">
-                      Confirm Formulation Variant:
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {med.variantOptions.map((opt) => {
-                        const selected =
-                          med.brandName.toLowerCase() === opt.toLowerCase();
-                        return (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => selectMedVariant(med.id, opt)}
-                            className={`min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
-                              selected
-                                ? "bg-[#0B7A6F] text-white"
-                                : "bg-[#F0F5F3] dark:bg-[#263832] text-[#12312B] dark:text-[#E2ECE8] hover:bg-[#E2ECE9] dark:hover:bg-[#364F46]"
-                            }`}
-                          >
-                            {opt}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {med.confidenceReason && (
-                  <p className="text-[11px] text-[#B45309] dark:text-[#F6CE78] bg-[#FEF3C7]/60 dark:bg-[#55360E]/70 px-2.5 py-1 rounded-lg">
-                    {med.confidenceReason}
-                  </p>
-                )}
-              </div>
-            ))}
+          <div className="mt-6 space-y-2">
+            {unconfirmed > 0 && (
+              <p className="text-center text-[14px] text-caution-ink">
+                {unconfirmed} {unconfirmed === 1 ? "medicine needs" : "medicines need"} your
+                confirmation.
+              </p>
+            )}
+            <Button
+              size="lg"
+              className="w-full"
+              disabled={result.medications.length === 0}
+              onClick={handleSaveToSchedule}
+            >
+              Save to schedule
+            </Button>
+            <Button variant="ghost" className="w-full" onClick={startOver}>
+              <RotateCcw className="size-4" />
+              Start over
+            </Button>
           </div>
-
-          <button
-            type="button"
-            disabled={result.medications.length === 0}
-            onClick={handleSaveToSchedule}
-            className="w-full h-11 rounded-xl bg-[#0B7A6F] hover:bg-[#09655C] disabled:opacity-45 text-white text-[13.5px] font-semibold transition-all active:scale-[0.98] cursor-pointer"
-          >
-            Save to Daily Schedule
-          </button>
-        </div>
+        </section>
       )}
     </div>
   );

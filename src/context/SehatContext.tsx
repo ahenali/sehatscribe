@@ -69,6 +69,14 @@ interface SehatState {
 
 const STORAGE_KEY = "sehatscribe_state_v1";
 
+// Doses ticked off belong to a single calendar day.
+function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
 const SEED_MEDS: DecodedMedication[] = [
   {
     id: "seed-covam",
@@ -145,7 +153,11 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
             setActiveMeds(safeMeds);
           }
           if (Array.isArray(parsed.conflicts)) setConflicts(parsed.conflicts);
-          if (parsed.takenToday && typeof parsed.takenToday === "object") {
+          if (
+            parsed.takenDate === todayKey() &&
+            parsed.takenToday &&
+            typeof parsed.takenToday === "object"
+          ) {
             setTakenToday(parsed.takenToday);
           }
           if (parsed.latestBrief && typeof parsed.latestBrief === "object") {
@@ -182,6 +194,7 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
           activeMeds,
           conflicts,
           takenToday,
+          takenDate: todayKey(),
           latestBrief,
           followUpDate,
           lastAudioSummary,
