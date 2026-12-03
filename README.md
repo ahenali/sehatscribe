@@ -5,7 +5,6 @@ SehatScribe is a mobile-first web app and PWA for decoding handwritten prescript
 <p align="center">
   <img src="docs/demo.jpg" alt="SehatScribe app demo: schedule, medicines, prescription scanner, and symptoms" width="240" /><br />
 </p>
-
 ## Features
 
 - **Prescription scanner**: Upload or photograph a handwritten parchi/prescription to extract medicines, strengths, dosages, durations, and meal timing, with draft persistence until you save or start a new scan.
