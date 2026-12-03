@@ -383,8 +383,8 @@ export function speakUrduOrEnglish(
         const utterance = new SpeechSynthesisUtterance(chunks[index]);
         index += 1;
         if (voice) utterance.voice = voice;
-        utterance.rate = 0.9;
-        utterance.pitch = 1.0;
+        utterance.rate = 1.02;
+        utterance.pitch = 1.06;
         utterance.onend = () => speakNext();
         utterance.onerror = () => {
           if (sessionId === activeSpeechSession) callbacks?.onDone?.();
@@ -428,6 +428,7 @@ export function speakUrduOrEnglish(
       const url = URL.createObjectURL(blob);
       activeAudioUrl = url;
       const audio = new Audio(url);
+      audio.preload = "auto";
       activeAudioEl = audio;
       audio.onended = () => {
         if (sessionId === activeSpeechSession) {
