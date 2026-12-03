@@ -1,26 +1,64 @@
-# SehatScribe — Clinic Intake & Prescription-to-Schedule Agent
+# SehatScribe
 
-Mobile-first clinical intake and prescription-to-schedule web app built for Pakistani outpatient clinics and families.
+SehatScribe is a mobile-first web app and PWA for decoding handwritten prescriptions in Pakistan into clear daily medicine schedules. It includes an AI prescription scanner, prayer- and meal-anchored schedules, Urdu voice playback, drug-interaction checks, and background push reminders.
 
-## Core Features
-- **Bilingual Waiting Room Intake (Voice/Text):** Converts Urdu, Roman Urdu, or English symptoms into a structured 1-page Doctor Brief with urgent red-flag detection.
-- **Prescription Vision Decoder:** Decodes handwritten/printed prescriptions using Gemini Vision (`gemini-3.8-flash` with automatic `gemini-3.5-flash-lite` failover), grounds against a curated Pakistani brand formulary (`PK_FORMULARY`), and flags low-confidence handwriting for pharmacist verification.
-- **Cross-Prescription Conflict Guardrail:** Checks newly scanned medicines against the patient's active medication timeline (e.g., duplicate Paracetamol or NSAID + BP medication interactions).
-- **Accessible Daily Schedule:** Prayer/meal-anchored visual cards (*Subah · Nashta*, *Dopahar · Khana*, *Shaam · Raat ka Khana*, *Raat · Sone se Pehle*), 1-tap Urdu audio playback, WhatsApp caregiver share, `.ics` calendar export, and light/dark theme toggle.
+## Features
 
-## Free-Tier AI & Vercel Deployment
-- **AI Backend:** Uses Google AI Studio's free tier (`gemini-3.8-flash` + automatic failover to `gemini-3.5-flash-lite`) via `GEMINI_API_KEY_PRIMARY` / `GEMINI_API_KEY`. If omitted, the app runs in deterministic demo mode.
-- **Voice:** Uses browser-native Web Speech API (zero API cost).
+- **Prescription scanner**: Upload or photograph a handwritten parchi/prescription to extract medicines, strengths, dosages, durations, and meal timing, with draft persistence until you save or start a new scan.
+- **Daily schedule**: View and track today's doses grouped by morning, afternoon, evening, and bedtime (`Fajr`, `Zuhr`, `Maghrib`, `Isha`), with one-tap dose check-offs and printable/shareable exports.
+- **Urdu voice output**: Listen to your full daily schedule or individual medicine instructions in natural Urdu (`ur-PK-UzmaNeural` via `/api/tts` with automatic fallback), including phonetic Urdu pronunciation for brand names and dosage units.
+- **Medicines & manual entry**: Add medicines manually with quick-fill suggestions for common Pakistani brands, edit schedules, or review and confirm low-confidence scanned items.
+- **Safety & conflict checks**: Flag duplicate ingredients, drug-interaction warnings, and gender/age formulation mismatches against your profile.
+- **Background push reminders**: Receive dose reminders via Web Push and the Service Worker (`public/sw.js`) even when the app is in the background or the screen is locked.
+- **Local storage**: Active medicines, daily check-offs, slot times, intake profile, and pending scan drafts stay on your device.
 
-### Local Development
-```bash
+## Tech stack
+
+- Next.js 16 (App Router)
+- React 19 + TypeScript
+- Tailwind CSS v4
+- Lucide React
+- Google Gemini (`@google/genai`)
+- Microsoft Edge Neural TTS (`msedge-tts`)
+- Web Push (`web-push`) + Service Worker PWA
+
+## Development
+
+Requirements:
+
+- Node.js 20+
+- npm
+
+Install and run:
+
+```sh
 npm install
-cp .env.example .env.local # Add your free GEMINI_API_KEY
 npm run dev
 ```
 
-### Deploy to Vercel
-1. Push this repository to GitHub (`.env.local` is gitignored).
-2. Import the repo in Vercel.
-3. Add `GEMINI_API_KEY` (and optionally `GEMINI_API_KEY_PRIMARY`) in Vercel Project Settings -> Environment Variables.
-4. Deploy.
+Useful commands:
+
+```sh
+npm run lint
+npm run build
+npm run start
+```
+
+## Environment & deployment
+
+Copy `.env.example` to `.env.local` to enable live Gemini prescription decoding and Web Push notifications:
+
+- `GEMINI_API_KEY_PRIMARY` / `GEMINI_API_KEY`: Free-tier Google AI Studio API keys (if omitted, the app runs in demo mode).
+- `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`: VAPID keys for Web Push (`npx web-push generate-vapid-keys`).
+- `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `CRON_SECRET`: Optional persistent push schedule storage and cron auth for Vercel deployments.
+
+## Privacy
+
+- Prescription images and intake checks are processed on demand via `/api/prescription` and `/api/intake` and are not stored in a server database.
+- Medicines, schedules, scan drafts, and daily dose logs stay in local device storage unless cleared by the user.
+- Push notification subscriptions are stored only when you enable reminders.
+
+## AI and assets
+
+- AI coding tools were used during development for coding assistance, debugging, and refactoring. Product decisions, testing, and final changes were reviewed by the team.
+- Third-party fonts (`Atkinson Hyperlegible Next`, `Noto Nastaliq Urdu`) and open-source libraries are credited separately.
