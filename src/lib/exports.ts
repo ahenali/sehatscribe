@@ -241,9 +241,10 @@ function cleanDosageForUrdu(dosageText: string): string {
 
 function cleanTextForSpeech(text: string): string {
   return text
-    .replace(/(\d+)\s*\/\s*(\d+)\s*mg/gi, "$1 بٹا $2 ملی گرام")
-    .replace(/(\d+)\s*mg/gi, "$1 ملی گرام")
-    .replace(/(\d+)\s*mcg/gi, "$1 مائیکرو گرام")
+    .replace(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*(?:mg|milligrams?)/gi, "$1 بٹا $2 ایم جی")
+    .replace(/(\d+(?:\.\d+)?)\s*(?:mg|milligrams?)/gi, "$1 ایم جی")
+    .replace(/(\d+(?:\.\d+)?)\s*(?:mcg|micrograms?)/gi, "$1 ایم سی جی")
+    .replace(/(\d+(?:\.\d+)?)\s*(?:ml|milliliters?)/gi, "$1 ایم ایل")
     .replace(/IU\/mL/gi, "یونٹس")
     .replace(/·/g, "، ")
     .replace(/\s+/g, " ")

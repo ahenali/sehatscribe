@@ -70,8 +70,8 @@ async function synthesizeEdgeNeuralTts(
     await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
 
     const { audioStream } = tts.toStream(text, {
-      rate: "+6%",
-      pitch: "+4Hz",
+      rate: "+3%",
+      pitch: "+1Hz",
     });
 
     const buffer = await new Promise<Buffer>((resolve, reject) => {
