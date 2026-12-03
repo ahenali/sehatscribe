@@ -15,6 +15,7 @@ import {
   buildDoseNotificationPayload,
   registerServiceWorker,
   showDoseNotification,
+  syncPushSubscriptionToServer,
 } from "@/lib/notifications";
 
 export function slotsToFrequencyCode(slots: TimeAnchor[]): string {
@@ -254,6 +255,19 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
     slotTimes,
     pendingScan,
   ]);
+
+  // Sync Web Push subscription & schedule with backend whenever reminders, slotTimes, or meds change
+  useEffect(() => {
+    if (!hydrated) return;
+    if (notificationsEnabled && typeof Notification !== "undefined" && Notification.permission !== "granted") {
+      return;
+    }
+    void syncPushSubscriptionToServer({
+      enabled: notificationsEnabled,
+      slotTimes,
+      meds: activeMeds,
+    });
+  }, [hydrated, notificationsEnabled, slotTimes, activeMeds]);
 
   // Background in-app / PWA dose reminder scheduler
   useEffect(() => {

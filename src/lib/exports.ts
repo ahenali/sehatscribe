@@ -201,26 +201,60 @@ export function downloadScheduleIcs(
 }
 
 let activeSpeechSession = 0;
+let activeAudioEl: HTMLAudioElement | null = null;
+let activeAudioUrl: string | null = null;
+let activeFetchController: AbortController | null = null;
 
-function formatTimeForSpeech(hhmm: string): string {
+const URDU_SLOT_SCRIPT: Record<TimeAnchor, string> = {
+  fajr_breakfast: "صبح",
+  zuhr_lunch: "دوپہر",
+  maghrib_dinner: "شام",
+  isha_bedtime: "رات",
+};
+
+const URDU_MEAL_SCRIPT: Record<DecodedMedication["mealRelation"], string> = {
+  before_meal: "کھانے سے پہلے",
+  after_meal: "کھانے کے بعد",
+  with_meal: "کھانے کے ساتھ",
+  anytime: "کسی بھی وقت",
+};
+
+function formatTimeForUrduSpeech(hhmm: string): string {
   const [hStr, mStr] = hhmm.split(":");
   const h = Number(hStr);
   const m = Number(mStr);
   if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
-  const period = h >= 12 ? "PM" : "AM";
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  return m === 0 ? `${h12} ${period}` : `${h12}:${String(m).padStart(2, "0")} ${period}`;
+  if (m === 0) return `${h12} بجے`;
+  if (m === 30) return `${h12} بج کر 30 منٹ پر`;
+  return `${h12} بج کر ${m} منٹ پر`;
+}
+
+function cleanDosageForUrdu(dosageText: string): string {
+  return dosageText
+    .replace(/\b1\s*tablets?\b/gi, "ایک گولی")
+    .replace(/\b2\s*tablets?\b/gi, "دو گولیاں")
+    .replace(/\b1\s*capsules?\b/gi, "ایک کیپسول")
+    .replace(/\btablet\b/gi, "گولی")
+    .replace(/\bcapsule\b/gi, "کیپسول");
 }
 
 function cleanTextForSpeech(text: string): string {
   return text
-    .replace(/(\d+)\s*\/\s*(\d+)\s*mg/gi, "$1 by $2 milligram")
-    .replace(/(\d+)\s*mg/gi, "$1 milligram")
-    .replace(/(\d+)\s*mcg/gi, "$1 microgram")
-    .replace(/IU\/mL/gi, "units")
-    .replace(/·/g, ", ")
+    .replace(/(\d+)\s*\/\s*(\d+)\s*mg/gi, "$1 بٹا $2 ملی گرام")
+    .replace(/(\d+)\s*mg/gi, "$1 ملی گرام")
+    .replace(/(\d+)\s*mcg/gi, "$1 مائیکرو گرام")
+    .replace(/IU\/mL/gi, "یونٹس")
+    .replace(/·/g, "، ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+export function buildSingleMedSpeechText(med: DecodedMedication): string {
+  const meal = URDU_MEAL_SCRIPT[med.mealRelation] || "کھانے کے بعد";
+  const dose = cleanDosageForUrdu(med.dosageText);
+  const strength = med.strength && med.strength !== "Standard" ? ` ${med.strength}` : "";
+  return `${med.brandName}${strength}، ${dose}، ${meal} لیں۔`;
 }
 
 export function buildLiveScheduleSpeechText(
@@ -229,7 +263,7 @@ export function buildLiveScheduleSpeechText(
   takenToday: Record<string, boolean>
 ): string {
   if (activeMeds.length === 0) {
-    return "Abhi koi dawai schedule mein shamil nahi hai.";
+    return "ابھی کوئی دوائی شیڈول میں شامل نہیں ہے۔";
   }
 
   const anchors: TimeAnchor[] = [
@@ -246,18 +280,19 @@ export function buildLiveScheduleSpeechText(
     );
     if (pending.length === 0) continue;
 
-    const slotWord = TIME_ANCHOR_META[anchor].urduLabel.split(" · ")[0];
-    const timeLabel = formatTimeForSpeech(slotTimes[anchor] || "07:30");
+    const slotWord = URDU_SLOT_SCRIPT[anchor];
+    const timeLabel = formatTimeForUrduSpeech(slotTimes[anchor] || "07:30");
     const medPhrases = pending.map((m) => {
-      const meal = formatMealRelation(m.mealRelation).ur;
+      const meal = URDU_MEAL_SCRIPT[m.mealRelation] || "کھانے کے بعد";
+      const dose = cleanDosageForUrdu(m.dosageText);
       const strength = m.strength && m.strength !== "Standard" ? ` ${m.strength}` : "";
-      return `${m.brandName}${strength}, ${m.dosageText}, ${meal}`;
+      return `${m.brandName}${strength}، ${dose}، ${meal}`;
     });
-    parts.push(`${slotWord} ${timeLabel} par: ${medPhrases.join(". ")}.`);
+    parts.push(`${slotWord} ${timeLabel}: ${medPhrases.join("۔ ")}۔`);
   }
 
   if (parts.length === 0) {
-    return "Aaj ki tamam dawaiyan li ja chuki hain.";
+    return "آج کی تمام دوائیاں لی جا چکی ہیں۔";
   }
 
   return parts.join(" ");
@@ -283,74 +318,143 @@ function splitSpeechChunks(text: string): string[] {
     if (s.length <= 130) {
       chunks.push(s);
     } else {
-      const sub = s.split(/,\s+/).filter(Boolean);
+      const sub = s.split(/[،,]\s*/).filter(Boolean);
       for (const piece of sub) chunks.push(piece);
     }
   }
   return chunks.length > 0 ? chunks : [cleaned];
 }
 
+function cleanupAudioOnly(): void {
+  if (activeFetchController) {
+    activeFetchController.abort();
+    activeFetchController = null;
+  }
+  if (activeAudioEl) {
+    activeAudioEl.onended = null;
+    activeAudioEl.onerror = null;
+    activeAudioEl.pause();
+    activeAudioEl = null;
+  }
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl);
+    activeAudioUrl = null;
+  }
+}
+
 export function speakUrduOrEnglish(
   text: string,
   callbacks?: { onDone?: () => void }
 ): { supported: boolean } {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+  if (typeof window === "undefined") {
     return { supported: false };
   }
 
   const sessionId = ++activeSpeechSession;
-  window.speechSynthesis.cancel();
-  const chunks = splitSpeechChunks(text);
-  if (chunks.length === 0) {
+  cleanupAudioOnly();
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+
+  const cleaned = cleanTextForSpeech(text);
+  if (!cleaned) {
     callbacks?.onDone?.();
     return { supported: true };
   }
 
-  const startQueue = () => {
+  const fallbackBrowserSpeech = () => {
     if (sessionId !== activeSpeechSession) return;
-    const voice = pickBestVoice(window.speechSynthesis.getVoices());
-    let index = 0;
-
-    const speakNext = () => {
+    if (!("speechSynthesis" in window)) {
+      callbacks?.onDone?.();
+      return;
+    }
+    const chunks = splitSpeechChunks(cleaned);
+    const startQueue = () => {
       if (sessionId !== activeSpeechSession) return;
-      if (index >= chunks.length) {
-        callbacks?.onDone?.();
-        return;
-      }
-      const utterance = new SpeechSynthesisUtterance(chunks[index]);
-      index += 1;
-      if (voice) utterance.voice = voice;
-      utterance.rate = 0.9;
-      utterance.pitch = 1.0;
-      utterance.onend = () => speakNext();
-      utterance.onerror = () => {
-        if (sessionId === activeSpeechSession) callbacks?.onDone?.();
+      const voice = pickBestVoice(window.speechSynthesis.getVoices());
+      let index = 0;
+
+      const speakNext = () => {
+        if (sessionId !== activeSpeechSession) return;
+        if (index >= chunks.length) {
+          callbacks?.onDone?.();
+          return;
+        }
+        const utterance = new SpeechSynthesisUtterance(chunks[index]);
+        index += 1;
+        if (voice) utterance.voice = voice;
+        utterance.rate = 0.9;
+        utterance.pitch = 1.0;
+        utterance.onend = () => speakNext();
+        utterance.onerror = () => {
+          if (sessionId === activeSpeechSession) callbacks?.onDone?.();
+        };
+        window.speechSynthesis.speak(utterance);
       };
-      window.speechSynthesis.speak(utterance);
+
+      speakNext();
     };
 
-    speakNext();
+    if (window.speechSynthesis.getVoices().length > 0) {
+      startQueue();
+    } else {
+      let started = false;
+      const onVoices = () => {
+        if (started) return;
+        started = true;
+        window.speechSynthesis.removeEventListener?.("voiceschanged", onVoices);
+        startQueue();
+      };
+      window.speechSynthesis.addEventListener?.("voiceschanged", onVoices);
+      window.setTimeout(onVoices, 150);
+    }
   };
 
-  if (window.speechSynthesis.getVoices().length > 0) {
-    startQueue();
-  } else {
-    let started = false;
-    const onVoices = () => {
-      if (started) return;
-      started = true;
-      window.speechSynthesis.removeEventListener?.("voiceschanged", onVoices);
-      startQueue();
-    };
-    window.speechSynthesis.addEventListener?.("voiceschanged", onVoices);
-    window.setTimeout(onVoices, 150);
-  }
+  // Primary: Native Urdu TTS via /api/tts (audio/mpeg)
+  const controller = new AbortController();
+  activeFetchController = controller;
+
+  fetch("/api/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: cleaned, lang: "ur" }),
+    signal: controller.signal,
+  })
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+      const blob = await res.blob();
+      if (sessionId !== activeSpeechSession) return;
+
+      const url = URL.createObjectURL(blob);
+      activeAudioUrl = url;
+      const audio = new Audio(url);
+      activeAudioEl = audio;
+      audio.onended = () => {
+        if (sessionId === activeSpeechSession) {
+          cleanupAudioOnly();
+          callbacks?.onDone?.();
+        }
+      };
+      audio.onerror = () => {
+        if (sessionId === activeSpeechSession) {
+          cleanupAudioOnly();
+          fallbackBrowserSpeech();
+        }
+      };
+      await audio.play();
+    })
+    .catch((err) => {
+      if (controller.signal.aborted || sessionId !== activeSpeechSession) return;
+      console.warn("Primary /api/tts failed, falling back to browser speech:", err);
+      fallbackBrowserSpeech();
+    });
 
   return { supported: true };
 }
 
 export function stopSpeech(): void {
   activeSpeechSession += 1;
+  cleanupAudioOnly();
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }

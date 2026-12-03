@@ -20,6 +20,7 @@ import { useSehat } from "@/context/SehatContext";
 import {
   TIME_ANCHOR_META,
   buildLiveScheduleSpeechText,
+  buildSingleMedSpeechText,
   buildWhatsAppShareUrl,
   downloadScheduleIcs,
   formatMealRelation,
@@ -32,7 +33,9 @@ import {
   ensureNotificationPermission,
   formatTime24To12,
   isNotificationSupported,
+  sendWebPushTest,
   showDoseNotification,
+  syncPushSubscriptionToServer,
 } from "@/lib/notifications";
 import { DecodedMedication, TimeAnchor } from "@/types/sehat";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -134,6 +137,11 @@ export function ScheduleView({
     setPermissionState(perm);
     if (perm === "granted") {
       setNotificationsEnabled(true);
+      await syncPushSubscriptionToServer({
+        enabled: true,
+        slotTimes,
+        meds: activeMeds,
+      });
       onToast("Reminders turned on");
     } else {
       onToast("Notifications are blocked in browser settings");
@@ -161,11 +169,14 @@ export function ScheduleView({
             body: "Covam 5mg/80mg — 1 tablet (After meal / Khane ke baad)",
           };
 
-    const ok = await showDoseNotification({
+    const testPayload = {
       title: payload.title,
       body: payload.body,
       tag: `sehatscribe-test-${Date.now()}`,
-    });
+    };
+    // Prefer real Web Push through FCM/APNs -> SW push event; fallback to local SW notification
+    const pushOk = await sendWebPushTest(testPayload);
+    const ok = pushOk || (await showDoseNotification(testPayload));
     onToast(ok ? "Test reminder sent" : "Could not show the reminder");
   };
 
@@ -623,9 +634,7 @@ export function ScheduleView({
             <Button
               size="lg"
               className="w-full"
-              onClick={() =>
-                handleSpeak(`${selectedMed.brandName}. ${selectedMed.urduInstruction}`)
-              }
+              onClick={() => handleSpeak(buildSingleMedSpeechText(selectedMed))}
             >
               {isSpeaking ? (
                 <>

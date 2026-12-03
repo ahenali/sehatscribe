@@ -62,6 +62,102 @@ export function buildDoseNotificationPayload(
   };
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export async function getOrCreatePushSubscription(): Promise<PushSubscription | null> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return null;
+  }
+  const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
+  if (!vapidPublicKey) return null;
+
+  try {
+    const reg = (await navigator.serviceWorker.getRegistration("/")) || (await registerServiceWorker());
+    if (!reg) return null;
+    await navigator.serviceWorker.ready;
+    const existing = await reg.pushManager.getSubscription();
+    if (existing) return existing;
+
+    return await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+    });
+  } catch (err) {
+    console.warn("Web Push subscription unavailable:", err);
+    return null;
+  }
+}
+
+export async function syncPushSubscriptionToServer(params: {
+  enabled: boolean;
+  slotTimes: Record<TimeAnchor, string>;
+  meds: DecodedMedication[];
+}): Promise<boolean> {
+  try {
+    if (!params.enabled) {
+      const reg = await navigator.serviceWorker?.getRegistration("/");
+      const sub = await reg?.pushManager?.getSubscription();
+      if (sub) {
+        await fetch("/api/push/subscribe", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        });
+      }
+      return true;
+    }
+
+    const subscription = await getOrCreatePushSubscription();
+    if (!subscription) return false;
+
+    const res = await fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subscription: subscription.toJSON(),
+        slotTimes: params.slotTimes,
+        meds: params.meds,
+        tzOffsetMinutes: new Date().getTimezoneOffset(),
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function sendWebPushTest(params: {
+  title: string;
+  body: string;
+  tag: string;
+}): Promise<boolean> {
+  try {
+    const subscription = await getOrCreatePushSubscription();
+    if (!subscription) return false;
+    const res = await fetch("/api/push/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subscription: subscription.toJSON(),
+        ...params,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function showDoseNotification(params: {
   title: string;
   body: string;
