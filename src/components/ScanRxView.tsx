@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { Camera, ChevronRight, RotateCcw, Trash2 } from "lucide-react";
 import { useSehat } from "@/context/SehatContext";
 import { matchFormularyBrand } from "@/data/pk-formulary";
@@ -70,18 +70,31 @@ export function ScanRxView({
   onSaved: () => void;
   onToast: (msg: string) => void;
 }) {
-  const { activeMeds, ageGender, addScannedPrescription } = useSehat();
+  const {
+    activeMeds,
+    ageGender,
+    addScannedPrescription,
+    pendingScan,
+    setPendingScan,
+    clearPendingScan,
+  } = useSehat();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<PrescriptionScanResult | null>(null);
 
-  const analyzeImage = async (image?: File, sampleScenario?: string) => {
+  const result = pendingScan?.result ?? null;
+  const previewUrl = pendingScan?.previewUrl ?? localPreviewUrl;
+
+  const analyzeImage = async (
+    image?: File,
+    sampleScenario?: string,
+    previewForSave?: string | null
+  ) => {
     setLoading(true);
     setError("");
-    setResult(null);
+    clearPendingScan();
 
     try {
       let uploadFile = image;
@@ -114,18 +127,17 @@ export function ScanRxView({
         );
       }
       if (!res.ok) throw new Error(data.error || "Failed to decode prescription");
-      setResult(data);
+      setPendingScan({
+        result: data,
+        previewUrl: previewForSave ?? null,
+      });
+      setLocalPreviewUrl(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not analyze prescription");
     } finally {
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    if (!previewUrl) return;
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [previewUrl]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -137,17 +149,21 @@ export function ScanRxView({
       return;
     }
 
-    setPreviewUrl(URL.createObjectURL(file));
-    void analyzeImage(file);
+    const objUrl = URL.createObjectURL(file);
+    setLocalPreviewUrl(objUrl);
+    void analyzeImage(file, undefined, objUrl);
   };
 
   const updateMedicationsAndConflicts = (nextMeds: DecodedMedication[]) => {
     if (!result) return;
     const nextConflicts = detectMedicationConflicts(nextMeds, activeMeds, ageGender);
-    setResult({
-      ...result,
-      medications: nextMeds,
-      conflicts: nextConflicts,
+    setPendingScan({
+      result: {
+        ...result,
+        medications: nextMeds,
+        conflicts: nextConflicts,
+      },
+      previewUrl: pendingScan?.previewUrl ?? null,
     });
   };
 
@@ -203,15 +219,15 @@ export function ScanRxView({
       followUpDate: result.followUpDate,
       urduSummaryAudioText: result.urduSummaryAudioText,
     });
-    setResult(null);
-    setPreviewUrl(null);
+    clearPendingScan();
+    setLocalPreviewUrl(null);
     onToast(`Added ${count} medicine${count > 1 ? "s" : ""} to schedule`);
     onSaved();
   };
 
   const startOver = () => {
-    setResult(null);
-    setPreviewUrl(null);
+    clearPendingScan();
+    setLocalPreviewUrl(null);
     setError("");
   };
 
@@ -347,9 +363,19 @@ export function ScanRxView({
                   : "Check each medicine against your prescription."}
               </p>
             </div>
-            <Tag tone={result.mode === "live" ? "brand" : "neutral"}>
-              {result.mode === "live" ? "Read by AI" : "Sample"}
-            </Tag>
+            <div className="flex flex-col items-end gap-2 shrink-0">
+              <Tag tone={result.mode === "live" ? "brand" : "neutral"}>
+                {result.mode === "live" ? "Read by AI" : "Sample"}
+              </Tag>
+              <button
+                type="button"
+                onClick={startOver}
+                className="inline-flex h-8 items-center gap-1 rounded-full bg-sunken px-3 text-[13px] font-semibold text-ink transition-colors hover:brightness-95 whitespace-nowrap"
+              >
+                <RotateCcw className="size-3.5" />
+                Scan new
+              </button>
+            </div>
           </div>
 
           {result.conflicts.length > 0 && (
@@ -468,7 +494,7 @@ export function ScanRxView({
             </Button>
             <Button variant="ghost" className="w-full" onClick={startOver}>
               <RotateCcw className="size-4" />
-              Start over
+              Scan a new parchi / receipt
             </Button>
           </div>
         </section>

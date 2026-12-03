@@ -200,6 +200,96 @@ export function downloadScheduleIcs(
   URL.revokeObjectURL(url);
 }
 
+let activeSpeechSession = 0;
+
+function formatTimeForSpeech(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return m === 0 ? `${h12} ${period}` : `${h12}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+function cleanTextForSpeech(text: string): string {
+  return text
+    .replace(/(\d+)\s*\/\s*(\d+)\s*mg/gi, "$1 by $2 milligram")
+    .replace(/(\d+)\s*mg/gi, "$1 milligram")
+    .replace(/(\d+)\s*mcg/gi, "$1 microgram")
+    .replace(/IU\/mL/gi, "units")
+    .replace(/·/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildLiveScheduleSpeechText(
+  activeMeds: DecodedMedication[],
+  slotTimes: Record<TimeAnchor, string>,
+  takenToday: Record<string, boolean>
+): string {
+  if (activeMeds.length === 0) {
+    return "Abhi koi dawai schedule mein shamil nahi hai.";
+  }
+
+  const anchors: TimeAnchor[] = [
+    "fajr_breakfast",
+    "zuhr_lunch",
+    "maghrib_dinner",
+    "isha_bedtime",
+  ];
+
+  const parts: string[] = [];
+  for (const anchor of anchors) {
+    const pending = activeMeds.filter(
+      (m) => m.slots.includes(anchor) && !takenToday[`${m.id}-${anchor}`]
+    );
+    if (pending.length === 0) continue;
+
+    const slotWord = TIME_ANCHOR_META[anchor].urduLabel.split(" · ")[0];
+    const timeLabel = formatTimeForSpeech(slotTimes[anchor] || "07:30");
+    const medPhrases = pending.map((m) => {
+      const meal = formatMealRelation(m.mealRelation).ur;
+      const strength = m.strength && m.strength !== "Standard" ? ` ${m.strength}` : "";
+      return `${m.brandName}${strength}, ${m.dosageText}, ${meal}`;
+    });
+    parts.push(`${slotWord} ${timeLabel} par: ${medPhrases.join(". ")}.`);
+  }
+
+  if (parts.length === 0) {
+    return "Aaj ki tamam dawaiyan li ja chuki hain.";
+  }
+
+  return parts.join(" ");
+}
+
+function pickBestVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
+  return (
+    voices.find((v) => v.lang.toLowerCase().startsWith("ur")) ||
+    voices.find((v) => v.lang.toLowerCase() === "en-pk") ||
+    voices.find((v) => v.lang.toLowerCase() === "en-in") ||
+    voices.find((v) => v.lang.toLowerCase().startsWith("hi")) ||
+    voices.find((v) => v.lang.toLowerCase() === "en-gb") ||
+    voices.find((v) => v.lang.toLowerCase().startsWith("en"))
+  );
+}
+
+function splitSpeechChunks(text: string): string[] {
+  const cleaned = cleanTextForSpeech(text);
+  if (!cleaned) return [];
+  const rawSentences = cleaned.split(/(?<=[.!?۔\n])\s+/).filter(Boolean);
+  const chunks: string[] = [];
+  for (const s of rawSentences) {
+    if (s.length <= 130) {
+      chunks.push(s);
+    } else {
+      const sub = s.split(/,\s+/).filter(Boolean);
+      for (const piece of sub) chunks.push(piece);
+    }
+  }
+  return chunks.length > 0 ? chunks : [cleaned];
+}
+
 export function speakUrduOrEnglish(
   text: string,
   callbacks?: { onDone?: () => void }
@@ -207,27 +297,60 @@ export function speakUrduOrEnglish(
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     return { supported: false };
   }
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  const voices = window.speechSynthesis.getVoices();
-  const urduVoice =
-    voices.find((v) => v.lang.toLowerCase().startsWith("ur")) ||
-    voices.find((v) => v.lang.toLowerCase().startsWith("hi")) ||
-    voices.find((v) => v.lang.toLowerCase().includes("en-pk")) ||
-    voices.find((v) => v.lang.toLowerCase().startsWith("en"));
 
-  if (urduVoice) {
-    utterance.voice = urduVoice;
+  const sessionId = ++activeSpeechSession;
+  window.speechSynthesis.cancel();
+  const chunks = splitSpeechChunks(text);
+  if (chunks.length === 0) {
+    callbacks?.onDone?.();
+    return { supported: true };
   }
-  utterance.rate = 0.92;
-  utterance.pitch = 1.0;
-  utterance.onend = () => callbacks?.onDone?.();
-  utterance.onerror = () => callbacks?.onDone?.();
-  window.speechSynthesis.speak(utterance);
+
+  const startQueue = () => {
+    if (sessionId !== activeSpeechSession) return;
+    const voice = pickBestVoice(window.speechSynthesis.getVoices());
+    let index = 0;
+
+    const speakNext = () => {
+      if (sessionId !== activeSpeechSession) return;
+      if (index >= chunks.length) {
+        callbacks?.onDone?.();
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      index += 1;
+      if (voice) utterance.voice = voice;
+      utterance.rate = 0.9;
+      utterance.pitch = 1.0;
+      utterance.onend = () => speakNext();
+      utterance.onerror = () => {
+        if (sessionId === activeSpeechSession) callbacks?.onDone?.();
+      };
+      window.speechSynthesis.speak(utterance);
+    };
+
+    speakNext();
+  };
+
+  if (window.speechSynthesis.getVoices().length > 0) {
+    startQueue();
+  } else {
+    let started = false;
+    const onVoices = () => {
+      if (started) return;
+      started = true;
+      window.speechSynthesis.removeEventListener?.("voiceschanged", onVoices);
+      startQueue();
+    };
+    window.speechSynthesis.addEventListener?.("voiceschanged", onVoices);
+    window.setTimeout(onVoices, 150);
+  }
+
   return { supported: true };
 }
 
 export function stopSpeech(): void {
+  activeSpeechSession += 1;
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }

@@ -19,6 +19,7 @@ import {
 import { useSehat } from "@/context/SehatContext";
 import {
   TIME_ANCHOR_META,
+  buildLiveScheduleSpeechText,
   buildWhatsAppShareUrl,
   downloadScheduleIcs,
   formatMealRelation,
@@ -83,7 +84,6 @@ export function ScheduleView({
     takenToday,
     toggleDoseTaken,
     followUpDate,
-    lastAudioSummary,
     notificationsEnabled,
     slotTimes,
     setNotificationsEnabled,
@@ -327,7 +327,11 @@ export function ScheduleView({
             <Button
               size="lg"
               className="w-full"
-              onClick={() => handleSpeak(lastAudioSummary)}
+              onClick={() =>
+                handleSpeak(
+                  buildLiveScheduleSpeechText(activeMeds, slotTimes, takenToday)
+                )
+              }
             >
               {isSpeaking ? (
                 <>

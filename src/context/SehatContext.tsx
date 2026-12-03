@@ -6,6 +6,7 @@ import {
   DecodedMedication,
   DoctorBrief,
   MealRelation,
+  PrescriptionScanResult,
   TimeAnchor,
 } from "@/types/sehat";
 import { detectMedicationConflicts } from "@/lib/conflict-engine";
@@ -29,6 +30,11 @@ export function slotsToFrequencyCode(slots: TimeAnchor[]): string {
   return "OD";
 }
 
+export interface PendingScanState {
+  result: PrescriptionScanResult;
+  previewUrl: string | null;
+}
+
 interface SehatState {
   patientName: string;
   ageGender: string;
@@ -40,6 +46,9 @@ interface SehatState {
   lastAudioSummary: string;
   notificationsEnabled: boolean;
   slotTimes: Record<TimeAnchor, string>;
+  pendingScan: PendingScanState | null;
+  setPendingScan: (scan: PendingScanState | null) => void;
+  clearPendingScan: () => void;
   setNotificationsEnabled: (enabled: boolean) => void;
   setSlotTime: (anchor: TimeAnchor, hhmm: string) => void;
   setPatientInfo: (name: string, ageGender: string) => void;
@@ -129,6 +138,7 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
   );
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [slotTimes, setSlotTimes] = useState<Record<TimeAnchor, string>>(DEFAULT_SLOT_TIMES);
+  const [pendingScan, setPendingScanState] = useState<PendingScanState | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -173,6 +183,20 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
           if (parsed.slotTimes && typeof parsed.slotTimes === "object") {
             setSlotTimes({ ...DEFAULT_SLOT_TIMES, ...parsed.slotTimes });
           }
+          if (
+            parsed.pendingScan &&
+            typeof parsed.pendingScan === "object" &&
+            parsed.pendingScan.result &&
+            Array.isArray(parsed.pendingScan.result.medications)
+          ) {
+            setPendingScanState({
+              result: parsed.pendingScan.result,
+              previewUrl:
+                typeof parsed.pendingScan.previewUrl === "string"
+                  ? parsed.pendingScan.previewUrl
+                  : null,
+            });
+          }
         }
       } catch {
         // Ignore corrupt storage
@@ -200,6 +224,17 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
           lastAudioSummary,
           notificationsEnabled,
           slotTimes,
+          pendingScan: pendingScan
+            ? {
+                result: pendingScan.result,
+                previewUrl:
+                  pendingScan.previewUrl &&
+                  pendingScan.previewUrl.startsWith("data:") &&
+                  pendingScan.previewUrl.length < 400_000
+                    ? pendingScan.previewUrl
+                    : null,
+              }
+            : null,
         })
       );
     } catch {
@@ -217,6 +252,7 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
     lastAudioSummary,
     notificationsEnabled,
     slotTimes,
+    pendingScan,
   ]);
 
   // Background in-app / PWA dose reminder scheduler
@@ -378,6 +414,21 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
     setLatestBrief(brief);
   };
 
+  const setPendingScan = (scan: PendingScanState | null) => {
+    setPendingScanState((prev) => {
+      if (
+        prev?.previewUrl &&
+        prev.previewUrl.startsWith("blob:") &&
+        prev.previewUrl !== scan?.previewUrl
+      ) {
+        URL.revokeObjectURL(prev.previewUrl);
+      }
+      return scan;
+    });
+  };
+
+  const clearPendingScan = () => setPendingScan(null);
+
   const resetDemoData = () => {
     setPatientName("Tariq Mahmood");
     setAgeGender("62M");
@@ -385,6 +436,7 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
     setConflicts([]);
     setTakenToday({});
     setLatestBrief(null);
+    clearPendingScan();
     setFollowUpDate("2026-12-08");
     setLastAudioSummary(
       "Subah nashtay ke baad Covam aur Glucophage ki ek ek goli lein. Raat khane ke saath Glucophage ki ek goli lein."
@@ -404,6 +456,9 @@ export function SehatProvider({ children }: { children: React.ReactNode }) {
         lastAudioSummary,
         notificationsEnabled,
         slotTimes,
+        pendingScan,
+        setPendingScan,
+        clearPendingScan,
         setNotificationsEnabled,
         setSlotTime,
         setPatientInfo,
