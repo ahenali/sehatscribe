@@ -141,14 +141,22 @@ export async function runPrescriptionVisionAgent(params: {
 
   try {
     const brandHints = PK_FORMULARY.map((f) => `${f.brand} (${f.generic})`).join(", ");
-    const prompt = `You are a Pakistani clinic prescription and pharmacy receipt decoder. Read this handwritten or printed prescription/receipt image carefully.
+    const prompt = `You are an expert Pakistani outpatient clinic prescription & pharmacy receipt decoder.
+Scan the ENTIRE image systematically: LEFT margin, CENTER column, RIGHT column, and bottom notes. Do NOT skip any medicine, capsule, tablet, injection, IV drip, or insulin.
+
+CRITICAL STRIKETHROUGH / CORRECTION RULE:
+- If a doctor crossed out, struck through, or scribbled over a medicine name or dose and wrote another medicine next to or above it (for example, a struck-through capsule replaced by "Esso 40" next to it), NEVER output the crossed-out word and NEVER combine the crossed-out word with the replacement. Output ONLY the replacement medicine!
+
 Common Pakistani brands for reference: ${brandHints}.
-Decode Pakistani shorthand:
+Decode Pakistani shorthand & Urdu instructions carefully:
 - "1+0+1" or "BD" => slots: ["fajr_breakfast", "maghrib_dinner"]
 - "1+1+1" or "TDS" => slots: ["fajr_breakfast", "zuhr_lunch", "maghrib_dinner"]
-- "1+0+0" or "OD" => slots: ["fajr_breakfast"]
-- "0+0+1" or "HS" => slots: ["isha_bedtime"]
-- "AC" => before_meal, "PC" => after_meal.
+- "1+0+0" or "OD" or "ایک روزانہ" => slots: ["fajr_breakfast"]
+- "0+1+0" or "دوپہر" => slots: ["zuhr_lunch"]
+- "0+0+1" or "HS" or "رات" or "سوتے" => slots: ["isha_bedtime"]
+- "صبح X شام Y" (e.g. Humulin 70/30 morning 20, evening 10) => slots: ["fajr_breakfast", "maghrib_dinner"]
+- "AC" or "کھانے سے پہلے" or "خالی پیٹ" => before_meal
+- "PC" or "کھانے کے بعد" => after_meal
 
 Check carefully for gender-specific or formulation-specific products (for example: Centrum Men vs Centrum Women vs Centrum Silver 50+ Men/Women, Panadol vs Panadol CF, Augmentin 625mg vs 1g):
 - Keep the exact variant in brandName (e.g., "Centrum Men" or "Centrum Women") and set targetGroup ("men", "women", or "general") and variantLabel (e.g., "For Men", "For Women", "Men 50+").

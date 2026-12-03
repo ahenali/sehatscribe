@@ -237,6 +237,16 @@ export const PK_FORMULARY: FormularyEntry[] = [
     urduNote: "Haddiyon ke liye, paani mein ghol kar pein",
   },
   {
+    brand: "Fefol-Vit",
+    generic: "Ferrous Sulfate + Folic Acid + Vitamin B-Complex & C",
+    ingredients: ["iron", "folic_acid", "vitamin_b", "vitamin_c"],
+    drugClass: "Iron & Multivitamin Capsule",
+    commonStrengths: ["1 Capsule"],
+    defaultMealRelation: "after_meal",
+    urduNote: "Khoon ki kami aur kamzori ke liye, raat ya khane ke baad 1 capsule",
+    aliases: ["fefol vit", "fefol vivit", "fetal vivit", "fefolvit"],
+  },
+  {
     brand: "Fefol",
     generic: "Ferrous Sulfate + Folic Acid",
     ingredients: ["iron", "folic_acid"],
@@ -244,6 +254,86 @@ export const PK_FORMULARY: FormularyEntry[] = [
     commonStrengths: ["150mg/0.5mg"],
     defaultMealRelation: "after_meal",
     urduNote: "Khoon ki kami ke liye, calcium/chai se 2 ghante alag lein",
+  },
+  {
+    brand: "Ascard",
+    generic: "Aspirin (Low-Dose)",
+    ingredients: ["aspirin"],
+    drugClass: "Antiplatelet",
+    commonStrengths: ["75mg", "150mg"],
+    defaultMealRelation: "after_meal",
+    urduNote: "Dil aur khoon patla rakhne ke liye, khane ke baad 1 goli",
+    aliases: ["ascorid", "ascord", "ascard 75"],
+  },
+  {
+    brand: "Esso",
+    generic: "Esomeprazole",
+    ingredients: ["esomeprazole"],
+    drugClass: "PPI (Acid Reducer)",
+    commonStrengths: ["40mg", "20mg"],
+    defaultMealRelation: "before_meal",
+    urduNote: "Maiday ki tezaabiyat ke liye, nashtay se pehle khali pait",
+    aliases: ["esso 40", "esso 20", "canegast esso"],
+  },
+  {
+    brand: "Januvia",
+    generic: "Sitagliptin",
+    ingredients: ["sitagliptin"],
+    drugClass: "Antidiabetic (DPP-4 Inhibitor)",
+    commonStrengths: ["100mg", "50mg"],
+    defaultMealRelation: "anytime",
+    urduNote: "Sugar control ke liye dopahar ya muqarrar waqt par 1 goli",
+    aliases: ["jardy", "januvia 100"],
+  },
+  {
+    brand: "Spiromide",
+    generic: "Spironolactone + Furosemide",
+    ingredients: ["spironolactone", "furosemide"],
+    drugClass: "Diuretic",
+    commonStrengths: ["50mg/20mg", "50mg/40mg"],
+    defaultMealRelation: "after_meal",
+    urduNote: "Soojan aur blood pressure ke liye, doctor ki hidayat ke mutabiq",
+    aliases: ["spinula", "spirono"],
+  },
+  {
+    brand: "Nebivol",
+    generic: "Nebivolol",
+    ingredients: ["nebivolol"],
+    drugClass: "Beta Blocker",
+    commonStrengths: ["5mg", "2.5mg", "10mg"],
+    defaultMealRelation: "anytime",
+    urduNote: "Blood pressure aur dil ki dhadkan ke liye rozana 1 goli",
+    aliases: ["nerival", "nebivol 5"],
+  },
+  {
+    brand: "Humulin 70/30",
+    generic: "Human Insulin (70% NPH / 30% Regular)",
+    ingredients: ["insulin"],
+    drugClass: "Insulin",
+    commonStrengths: ["100 IU/mL"],
+    defaultMealRelation: "before_meal",
+    urduNote: "Sugar ki insulin — khane se 15-30 minute pehle muqarrar units lagayein",
+    aliases: ["humulin", "humulin 70 30"],
+  },
+  {
+    brand: "Ferinject",
+    generic: "Ferric Carboxymaltose (IV Iron)",
+    ingredients: ["iron"],
+    drugClass: "IV Iron Injection",
+    commonStrengths: ["500mg/10mL"],
+    defaultMealRelation: "anytime",
+    urduNote: "Khoon ki kami ka drip/injection — hospital ya clinic mein lagwayein",
+    aliases: ["fercari", "fergari", "fericari"],
+  },
+  {
+    brand: "Renkin",
+    generic: "Vitamin / Mineral Supplement",
+    ingredients: ["multivitamin"],
+    drugClass: "Supplement",
+    commonStrengths: ["50mg"],
+    defaultMealRelation: "after_meal",
+    urduNote: "Rozana aadhi ya poori goli doctor ki hidayat ke mutabiq",
+    aliases: ["ferin", "reakin"],
   },
   {
     brand: "Thyroxine",
@@ -268,6 +358,13 @@ export function matchFormularyBrand(name: string): FormularyEntry | undefined {
     (entry) => entry.brand.toLowerCase() === normalized
   );
   if (exact) return exact;
+
+  const aliasMatch = SORTED_FORMULARY.find((entry) =>
+    entry.aliases?.some(
+      (a) => normalized === a.toLowerCase() || normalized.includes(a.toLowerCase())
+    )
+  );
+  if (aliasMatch) return aliasMatch;
 
   return SORTED_FORMULARY.find(
     (entry) =>

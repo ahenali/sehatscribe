@@ -27,7 +27,7 @@ async function compressImageIfNeeded(file: File): Promise<File> {
     const url = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const maxDim = 1600;
+      const maxDim = 2048;
       let { width, height } = img;
       if (width > maxDim || height > maxDim) {
         const scale = Math.min(maxDim / width, maxDim / height);
@@ -52,7 +52,7 @@ async function compressImageIfNeeded(file: File): Promise<File> {
           resolve(new File([blob], "prescription.jpg", { type: "image/jpeg" }));
         },
         "image/jpeg",
-        0.82
+        0.88
       );
     };
     img.onerror = () => {

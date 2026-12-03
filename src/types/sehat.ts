@@ -21,6 +21,7 @@ export interface FormularyEntry {
   targetGroup?: TargetGroup;
   variantLabel?: string;
   variantOptions?: string[];
+  aliases?: string[];
 }
 
 export interface DecodedMedication {
